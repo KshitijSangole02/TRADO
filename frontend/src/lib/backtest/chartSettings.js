@@ -175,5 +175,5 @@ export function symbolDescription(symbol = '') {
 export function themeColors(isDark) {
   return isDark
     ? { bg: '#0A0A0D', bg2: '#16131D', grid: 'rgba(255,255,255,0.045)', crosshair: 'rgba(255,255,255,0.45)', scaleText: '#9CA3AF', scaleLine: 'rgba(255,255,255,0.12)', watermark: 'rgba(255,255,255,0.07)', crossLabel: '#211D26' }
-    : { bg: '#F7F6FB', bg2: '#ECEAF4', grid: 'rgba(0,0,0,0.07)', crosshair: 'rgba(0,0,0,0.4)', scaleText: '#6B7280', scaleLine: 'rgba(0,0,0,0.14)', watermark: 'rgba(0,0,0,0.07)', crossLabel: '#374151' }
+    : { bg: '#F7F6FB', bg2: '#ECEAF4', grid: 'rgba(0,0,0,0.07)', crosshair: 'rgba(0,0,0,0.4)', scaleText: '#6B7280', scaleLine: 'rgba(0,0,0,0.14)', watermark: 'rgba(19,23,34,0.12)', crossLabel: '#131722' }
 }

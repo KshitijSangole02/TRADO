@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Eye, EyeOff, X, Settings2 } from 'lucide-react'
 import { indicatorLabel, defOf } from '../../lib/backtest/indicators'
 import { tfName as tfNameOf } from '../../lib/backtest/data'
+import { TV_FONT, tvInterval, dataSourceName } from '../../lib/backtest/tvStyle'
+import PairIcon from '../ui/PairIcon'
 
 const UP = '#26B570', DOWN = '#D4263A'
 const fmtVal = (v) => (v == null ? '∅' : Math.abs(v) >= 1000 ? v.toFixed(2) : Math.abs(v) >= 1 ? v.toFixed(3) : v.toFixed(5))
@@ -65,21 +67,23 @@ export default function StatusLine({
     <div className="absolute top-2 left-3 z-20 flex flex-col items-start gap-1 max-w-[78%] max-h-[70%] overflow-y-auto [&::-webkit-scrollbar]:hidden select-none"
          data-v={version} onPointerDown={(e) => e.stopPropagation()}>
       {(showHeader || showValues) && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-1" style={{ color: fg, textShadow: shadow }}>
+        <div className="flex flex-col items-start gap-0.5 px-1" style={{ color: fg, textShadow: shadow, fontFamily: TV_FONT }}>
           {showHeader && (
-            <div className="flex items-center gap-2 text-[13px] font-semibold">
-              {st.title && <span className="whitespace-nowrap">{title} <span style={mutedStyle}>· {tfLabel}</span></span>}
+            <div className="flex items-center gap-1.5">
+              {st.title && <PairIcon symbol={symbol} size={18} />}
+              {/* TradingView legend title: its own font, regular weight, 16px — "XAUUSD · Gold Spot / U.S. Dollar · 15 · OANDA" */}
+              {st.title && <span className="whitespace-nowrap" style={{ fontSize: 16, lineHeight: '22px', fontWeight: 400 }}>{[title, tvInterval(tfLabel), dataSourceName(spec)].filter(Boolean).join(' · ')}</span>}
               {st.marketStatus && (
-                <span title={marketOpen ? 'Market is open' : 'Market is closed'} className="w-2.5 h-2.5 rounded-full flex-shrink-0"
+                <span title={marketOpen ? 'Market is open' : 'Market is closed'} className="w-2.5 h-2.5 rounded-full flex-shrink-0 ml-0.5"
                       style={{ background: marketOpen ? '#22C55E' : '#F43F5E', boxShadow: `0 0 0 3px ${marketOpen ? 'rgba(34,197,94,0.18)' : 'rgba(244,63,94,0.18)'}` }} />
               )}
             </div>
           )}
           {showValues && (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11.5px] tabular-nums font-normal">
-              {st.chartValues && <span><span style={mutedStyle}>O</span> <b style={{ color: col }}>{f(bar.open)}</b> <span style={mutedStyle}>H</span> <b style={{ color: col }}>{f(bar.high)}</b> <span style={mutedStyle}>L</span> <b style={{ color: col }}>{f(bar.low)}</b> <span style={mutedStyle}>C</span> <b style={{ color: col }}>{f(bar.close)}</b></span>}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[13px] tabular-nums font-normal">
+              {st.chartValues && <span><span style={mutedStyle}>O</span> <b style={{ color: col, fontWeight: 400 }}>{f(bar.open)}</b> <span style={mutedStyle}>H</span> <b style={{ color: col, fontWeight: 400 }}>{f(bar.high)}</b> <span style={mutedStyle}>L</span> <b style={{ color: col, fontWeight: 400 }}>{f(bar.low)}</b> <span style={mutedStyle}>C</span> <b style={{ color: col, fontWeight: 400 }}>{f(bar.close)}</b></span>}
               {st.barChange && chg != null && <span style={{ color: chg >= 0 ? UP : DOWN }}>{sgn(chg)} ({pct(chg, prev.close)})</span>}
-              {st.volume && <span><span style={mutedStyle}>Vol</span> <b style={{ color: col }}>{volFmt(bar.volume || 0)}</b></span>}
+              {st.volume && <span><span style={mutedStyle}>Vol</span> <b style={{ color: col, fontWeight: 400 }}>{volFmt(bar.volume || 0)}</b></span>}
             </div>
           )}
         </div>
@@ -107,7 +111,7 @@ export default function StatusLine({
         const vals = st.indValues ? d.outputs.map(o => ({ k: o.key, v: ivals[ind.id]?.[o.key], c: o.color || ind.color })) : []
         return (
           <div key={ind.id} className="group flex items-center gap-1.5 pl-2 pr-1 h-6 rounded-md text-[11.5px] font-medium"
-               style={{ background: st.indBackground ? st.indBackgroundColor : 'transparent', border: st.indBackground ? '1px solid rgba(255,255,255,0.07)' : '1px solid transparent', color: off ? 'var(--text-muted)' : 'var(--text-secondary)', textShadow: st.indBackground ? undefined : '0 1px 3px rgba(0,0,0,0.6)' }}>
+               style={{ fontFamily: TV_FONT, background: st.indBackground ? st.indBackgroundColor : 'transparent', border: st.indBackground ? '1px solid rgba(255,255,255,0.07)' : '1px solid transparent', color: off ? 'var(--text-muted)' : 'var(--text-secondary)', textShadow: st.indBackground ? undefined : '0 1px 3px rgba(0,0,0,0.6)' }}>
             <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: off ? 'transparent' : ind.color, border: `1.5px solid ${ind.color}` }} />
             {label && <span className="whitespace-nowrap">{label}</span>}
             {!off && vals.map(x => <span key={x.k} className="tabular-nums whitespace-nowrap" style={{ color: x.c }}>{fmtVal(x.v)}</span>)}

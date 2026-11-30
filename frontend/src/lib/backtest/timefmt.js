@@ -34,9 +34,9 @@ export function makeTimeFormatter({ scales, timezone, appHour12 = true }) {
   const date = (secs, { weekday = scales.dayOfWeek } = {}) => {
     const d = zonedParts(secs, tz), yy = two(d.year % 100), mon = MON[d.month - 1]
     const body = {
-      'dd MMM yy': `${d.day} ${mon} '${yy}`, 'MMM dd yy': `${mon} ${d.day} '${yy}`, 'dd/MM/yyyy': `${two(d.day)}/${two(d.month)}/${d.year}`,
+      'dd MMM yy': `${two(d.day)} ${mon} '${yy}`, 'MMM dd yy': `${mon} ${two(d.day)} '${yy}`, 'dd/MM/yyyy': `${two(d.day)}/${two(d.month)}/${d.year}`,
       'MM/dd/yyyy': `${two(d.month)}/${two(d.day)}/${d.year}`, 'yyyy-MM-dd': `${d.year}-${two(d.month)}-${two(d.day)}`, 'dd-MM-yy': `${two(d.day)}-${two(d.month)}-${yy}`,
-    }[scales.dateFormat] ?? `${d.day} ${mon} '${yy}`
+    }[scales.dateFormat] ?? `${two(d.day)} ${mon} '${yy}`
     return weekday ? `${d.weekday} ${body}` : body
   }
 

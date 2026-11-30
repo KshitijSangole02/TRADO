@@ -1,55 +1,92 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import {
-  Plus, Eraser, Ruler, ZoomIn, Magnet, PenLine, Lock, Unlock, Eye, EyeOff, Trash2, Square, Circle, Triangle, Type, Brush, Highlighter, ArrowBigUp, ArrowBigDown, Smile,
-} from 'lucide-react'
 import Popover from './Popover'
 import EmojiPicker from './EmojiPicker'
 import { TOOLS, TOOL_MENUS } from '../../lib/backtest/drawings'
-import { EMOJI_FONT } from '../../lib/backtest/emojiData'
 
-// ── icons: thin 1.5px strokes with round node dots, like TradingView's ─────
-const S = ({ children, size = 22, ...p }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" {...p}>{children}</svg>
+// ── icons ───────────────────────────────────────────────────────────────────
+// Drawn on TradingView's 28 × 28 grid: hairline strokes (~1px), round caps, and hollow 2.5-radius anchor
+// nodes with the line stopping at the node's edge. Every icon takes `size`; the stroke is rescaled so it
+// stays ≈1.1px whether it is shown in the rail (28) or in a fly-out row (24).
+const Svg = ({ children, size = 28, ...p }) => (
+  <svg width={size} height={size} viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth={(1.1 * 28) / size} strokeLinecap="round" strokeLinejoin="round" {...p}>{children}</svg>
 )
-const node = (x, y) => <circle cx={x} cy={y} r={2.2} />
-const L = (p) => <Plus strokeWidth={1.5} {...p} />
-
-export const TOOL_ICONS = {
-  cursor: (p) => <L {...p} />,
-  eraser: (p) => <Eraser strokeWidth={1.5} {...p} />,
-  trendline: (p) => <S {...p}><path d="M7.4 16.6 16.6 7.4" />{node(5.5, 18.5)}{node(18.5, 5.5)}</S>,
-  ray: (p) => <S {...p}><path d="M7.4 16.6 21 3" />{node(5.5, 18.5)}</S>,
-  info: (p) => <S {...p}><path d="M7.4 16.6 16.6 7.4" />{node(5.5, 18.5)}{node(18.5, 5.5)}<path d="M4 4h6M4 7h4" /></S>,
-  extended: (p) => <S {...p}><path d="M3 21 21 3" />{node(9, 15)}{node(15, 9)}</S>,
-  arrow: (p) => <S {...p}><path d="M5 19 18 6M10 6h8v8" /></S>,
-  hline: (p) => <S {...p}><path d="M3 12h4.5M16.5 12H21" />{node(12, 12)}</S>,
-  hray: (p) => <S {...p}><path d="M7 12h14" />{node(5, 12)}</S>,
-  vline: (p) => <S {...p}><path d="M12 3v4.5M12 16.5V21" />{node(12, 12)}</S>,
-  cross: (p) => <S {...p}><path d="M3 12h18M12 3v18" />{node(12, 12)}</S>,
-  channel: (p) => <S {...p}><path d="M4 15 19 6M4 21 19 12" />{node(4, 15)}{node(19, 6)}</S>,
-  fib: (p) => <S {...p}><path d="M4 6h16M4 12h16M4 18h16" />{node(4, 6)}{node(20, 18)}</S>,
-  long: (p) => <S {...p}><path d="M3 7h12M3 17h12M3 12h18" /><text x="8" y="11" fontSize="5.5" fill="currentColor" stroke="none">L</text></S>,
-  short: (p) => <S {...p}><path d="M3 7h12M3 17h12M3 12h18" /><text x="8" y="11" fontSize="5.5" fill="currentColor" stroke="none">S</text></S>,
-  priceRange: (p) => <S {...p}><path d="M12 4v16M8 8l4-4 4 4M8 16l4 4 4-4" /></S>,
-  dateRange: (p) => <S {...p}><path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4" /></S>,
-  measure: (p) => <S {...p}><rect x="5" y="5" width="14" height="14" /><path d="M12 8v8M8 12h8" /></S>,
-  brush: (p) => <Brush strokeWidth={1.5} {...p} />,
-  highlighter: (p) => <Highlighter strokeWidth={1.5} {...p} />,
-  arrowUp: (p) => <ArrowBigUp strokeWidth={1.5} {...p} />,
-  arrowDown: (p) => <ArrowBigDown strokeWidth={1.5} {...p} />,
-  rect: (p) => <Square strokeWidth={1.5} {...p} />,
-  path: (p) => <S {...p}><path d="M4 17 9 8l5 7 6-9" />{node(4, 17)}{node(9, 8)}{node(14, 15)}</S>,
-  circle: (p) => <Circle strokeWidth={1.5} {...p} />,
-  ellipse: (p) => <S {...p}><ellipse cx="12" cy="12" rx="9" ry="6" /></S>,
-  polyline: (p) => <S {...p}><path d="M5 18 4 9l8-5 8 7-4 8Z" /></S>,
-  triangle: (p) => <Triangle strokeWidth={1.5} {...p} />,
-  text: (p) => <Type strokeWidth={1.5} {...p} />,
-  emoji: (p) => <Smile strokeWidth={1.5} {...p} />,
-  ruler: (p) => <Ruler strokeWidth={1.5} {...p} />,
-  zoom: (p) => <ZoomIn strokeWidth={1.5} {...p} />,
+const NR = 2.5
+const Node = ({ x, y, r = NR }) => <circle cx={x} cy={y} r={r} />
+/** Path for a→b, shortened by ra / rb at either end so it stops at a node's edge. */
+function seg(a, b, ra = 0, rb = 0) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy) || 1
+  const ux = dx / d, uy = dy / d, f = (n) => n.toFixed(2)
+  return `M${f(a[0] + ux * ra)} ${f(a[1] + uy * ra)}L${f(b[0] - ux * rb)} ${f(b[1] - uy * rb)}`
 }
-const Ico = ({ id, size = 22 }) => { const C = TOOL_ICONS[id]; return C ? <C width={size} height={size} /> : null }
+const Seg = ({ a, b, ra = 0, rb = 0 }) => <path d={seg(a, b, ra, rb)} />
+/** Connected vertices, every vertex an anchor node. */
+const Chain = ({ pts, closed = false, r = NR }) => {
+  const n = pts.length, last = closed ? n : n - 1
+  return (<>
+    {Array.from({ length: last }, (_, i) => <Seg key={i} a={pts[i]} b={pts[(i + 1) % n]} ra={r} rb={r} />)}
+    {pts.map((q, i) => <Node key={i} x={q[0]} y={q[1]} r={r} />)}
+  </>)
+}
+// the "L" / "S" letters of the position tools, drawn as paths so they never depend on a font
+const LetterL = () => <path d="M12.6 9v5.4h3.9" />
+const LetterS = () => <path d="M16.6 9.6c-.9-.9-4.4-1-4.4 1 0 2.1 4.6 1.1 4.6 3.4 0 1.9-3.5 1.9-4.7.8" />
+
+const ICON = {
+  cursor: (p) => <Svg {...p}><path d="M14 2.5v8M14 17.5v8M2.5 14h8M17.5 14h8" /></Svg>,
+  eraser: (p) => <Svg {...p}><g transform="rotate(-45 14 14)"><rect x="3.5" y="9" width="21" height="10" rx="2" /><path d="M13 9v10" /></g><path d="M12.5 24.5h12" /></Svg>,
+
+  trendline: (p) => <Svg {...p}><Seg a={[6, 22]} b={[22, 6]} ra={NR} rb={NR} /><Node x={6} y={22} /><Node x={22} y={6} /></Svg>,
+  ray: (p) => <Svg {...p}><Seg a={[6, 22]} b={[25.5, 2.5]} ra={NR} /><Node x={6} y={22} /></Svg>,
+  info: (p) => <Svg {...p}><Seg a={[6, 22]} b={[22, 10]} ra={NR} rb={NR} /><Node x={6} y={22} /><Node x={22} y={10} /><path d="M4 4.5h8M4 8h5" /></Svg>,
+  extended: (p) => <Svg {...p}><Seg a={[2.5, 25.5]} b={[9.5, 18.5]} rb={NR} /><Seg a={[9.5, 18.5]} b={[18.5, 9.5]} ra={NR} rb={NR} /><Seg a={[18.5, 9.5]} b={[25.5, 2.5]} ra={NR} /><Node x={9.5} y={18.5} /><Node x={18.5} y={9.5} /></Svg>,
+  arrow: (p) => <Svg {...p}><Seg a={[6, 22]} b={[22, 6]} ra={NR} /><Node x={6} y={22} /><path d="M15.5 6H22v6.5" /></Svg>,
+  hline: (p) => <Svg {...p}><path d="M2.5 14h9M16.5 14h9" /><Node x={14} y={14} /></Svg>,
+  hray: (p) => <Svg {...p}><path d="M8 14h17.5" /><Node x={5.5} y={14} /></Svg>,
+  vline: (p) => <Svg {...p}><path d="M14 2.5v9M14 16.5v9" /><Node x={14} y={14} /></Svg>,
+  cross: (p) => <Svg {...p}><path d="M2.5 14h9M16.5 14h9M14 2.5v9M14 16.5v9" /><Node x={14} y={14} /></Svg>,
+  channel: (p) => <Svg {...p}><Seg a={[5.5, 12.5]} b={[22.5, 5.5]} ra={NR} rb={NR} /><Node x={5.5} y={12.5} /><Node x={22.5} y={5.5} /><Seg a={[5.5, 22]} b={[22.5, 15]} /><Node x={14} y={18.5} /></Svg>,
+
+  // Fib retracement — four levels, anchors on the 2nd (right) and 4th (left)
+  fib: (p) => <Svg {...p}><path d="M3 4h22M3 10h17M3 16h22M8 22h17" /><Node x={22.5} y={10} /><Node x={5.5} y={22} /></Svg>,
+
+  long: (p) => <Svg {...p}><path d="M8 5h17.5M3 16.5h22.5M8 22h17.5" /><Node x={5.5} y={5} /><Node x={5.5} y={22} /><LetterL /></Svg>,
+  short: (p) => <Svg {...p}><path d="M8 5h17.5M3 16.5h22.5M8 22h17.5" /><Node x={5.5} y={5} /><Node x={5.5} y={22} /><LetterS /></Svg>,
+  priceRange: (p) => <Svg {...p}><path d="M9 4.5h10M9 23.5h10M14 4.5v19M10.8 8.2 14 4.5l3.2 3.7M10.8 19.8 14 23.5l3.2-3.7" /></Svg>,
+  dateRange: (p) => <Svg {...p}><path d="M4.5 9v10M23.5 9v10M4.5 14h19M8.2 10.8 4.5 14l3.7 3.2M19.8 10.8 23.5 14l-3.7 3.2" /></Svg>,
+  measure: (p) => <Svg {...p}><rect x="4.5" y="4.5" width="19" height="19" rx="1" /><path d="M14 8.5v11M8.5 14h11M11.6 10.9 14 8.5l2.4 2.4M11.6 17.1 14 19.5l2.4-2.4M10.9 11.6 8.5 14l2.4 2.4M17.1 11.6 19.5 14l-2.4 2.4" /></Svg>,
+
+  brush: (p) => <Svg {...p}><path d="M18.6 4.6l4.8 4.8-8.4 8.4-4.8-4.8z" /><path d="M10.4 13.6c-3.2.2-4.5 3.1-4.7 6-.1 1.6-1 2.6-2.2 3.2 3.4.7 7.7-.2 8.9-3.7.3-.9.2-1.8-.2-2.7" /></Svg>,
+  highlighter: (p) => <Svg {...p}><path d="M17.6 4.4l6 6-9.4 9.4-6-6z" /><path d="M8.2 13.8l-2.9 2.9v3.8h4.4l1.7-1.7M4 24h11" /></Svg>,
+  arrowUp: (p) => <Svg {...p}><path d="M14 3.5 23 13.5h-5.8v11h-6.4v-11H5z" /></Svg>,
+  arrowDown: (p) => <Svg {...p}><path d="M14 24.5 23 14.5h-5.8v-11h-6.4v11H5z" /></Svg>,
+
+  // Shapes — the group icon in the rail is this one: a square with an anchor on every corner
+  rect: (p) => <Svg {...p}><Chain pts={[[5.5, 5.5], [22.5, 5.5], [22.5, 22.5], [5.5, 22.5]]} closed /></Svg>,
+  path: (p) => <Svg {...p}><Chain pts={[[5, 21.5], [10, 8.5], [16, 17.5]]} /><Seg a={[16, 17.5]} b={[24.5, 5.5]} ra={NR} /><path d="M18.4 5.4h6.2v6.2" /></Svg>,
+  circle: (p) => <Svg {...p}><circle cx="14" cy="14" r="10.5" /><Node x={24.5} y={14} /></Svg>,
+  ellipse: (p) => <Svg {...p}><ellipse cx="14" cy="14" rx="11" ry="7.5" /><Node x={3} y={14} /><Node x={25} y={14} /></Svg>,
+  polyline: (p) => <Svg {...p}><Chain pts={[[14, 4.5], [23, 11], [19.5, 22.5], [8.5, 22.5], [5, 11]]} closed r={2.2} /></Svg>,
+  triangle: (p) => <Svg {...p}><Chain pts={[[14, 5], [23, 22], [5, 22]]} closed /></Svg>,
+
+  text: (p) => <Svg {...p}><path d="M5 7.5V5.5h18v2M14 5.5v17M10.5 22.5h7" /></Svg>,
+  emoji: (p) => <Svg {...p}><circle cx="14" cy="14" r="10.5" /><circle cx="10.4" cy="11.6" r="0.9" fill="currentColor" stroke="none" /><circle cx="17.6" cy="11.6" r="0.9" fill="currentColor" stroke="none" /><path d="M9.6 16.4c1.3 2.1 3 3.1 4.4 3.1s3.1-1 4.4-3.1" /></Svg>,
+  ruler: (p) => <Svg {...p}><g transform="rotate(-45 14 14)"><rect x="2.5" y="8.5" width="23" height="11" rx="1.8" /><path d="M7 8.5v4M11 8.5v2.5M15 8.5v4M19 8.5v2.5M23 8.5v4" /></g></Svg>,
+  zoom: (p) => <Svg {...p}><circle cx="12.5" cy="12.5" r="9" /><path d="M12.5 8.3v8.4M8.3 12.5h8.4M19.4 19.4l5.6 5.6" /></Svg>,
+
+  // bottom of the rail
+  magnet: (p) => <Svg {...p}><path d="M6.5 15.5V11a7.5 7.5 0 0 1 15 0v4.5M10.6 15.5V11a3.4 3.4 0 0 1 6.8 0v4.5" /><path d="M6.5 15.5v4h4.1v-4M17.4 15.5v4h4.1v-4M6.5 17.6h4.1M17.4 17.6h4.1" /><path d="M8.9 21.4 7.6 23.3l2 .6-1.4 2M19.1 21.4l-1.3 1.9 2 .6-1.4 2" /></Svg>,
+  trash: (p) => <Svg {...p}><path d="M4.5 7h19M10.5 7V5.2c0-.7.5-1.2 1.2-1.2h4.6c.7 0 1.2.5 1.2 1.2V7M6.6 7l1.3 15.6c.1.9.8 1.4 1.6 1.4h9c.8 0 1.5-.5 1.6-1.4L21.4 7" /></Svg>,
+}
+// icons with an on / off look are real components, so React never hands them anything but props
+const StayIcon = ({ on, ...p }) => <Svg {...p}><path d="M4 23.6l1.2-4.4L16 8.4l3.2 3.2L8.4 22.4z" /><path d="M16 8.4l1.9-1.9a1.5 1.5 0 0 1 2.1 0l1.1 1.1a1.5 1.5 0 0 1 0 2.1l-1.9 1.9M5.4 19.4l3.2 3.2" /><rect x="17.5" y="18.5" width="7.5" height="6.2" rx="1.2" />{on ? <path d="M19.4 18.5v-1.7a1.9 1.9 0 0 1 3.8 0v1.7" /> : <path d="M19.4 18.5v-1.7a1.9 1.9 0 0 1 3.5-1" />}<path d="M21.25 21v1.4" /></Svg>
+const LockIcon = ({ on, ...p }) => <Svg {...p}><rect x="5.5" y="12.5" width="17" height="12" rx="2.5" />{on ? <path d="M9.5 12.5V9.5a4.5 4.5 0 0 1 9 0v3" /> : <path d="M9.5 12.5V9.5a4.5 4.5 0 0 1 8.7-1.6" />}<path d="M14 17.4v2.6" strokeWidth="2.2" /></Svg>
+const EyeIcon = ({ off, ...p }) => <Svg {...p}><path d="M3 11.5C6.2 6.6 10 5 14 5s7.8 1.6 11 6.5c-3.2 4.9-7 6.5-11 6.5S6.2 16.4 3 11.5z" /><circle cx="14" cy="11.5" r="3.6" /><circle cx="14" cy="11.5" r="0.9" fill="currentColor" stroke="none" />
+    <path d="M24.6 18.4l-4.1 4.1" /><path d="M20.5 22.5c-2.2-.5-3.7.7-3.9 2.8 2.1.2 3.7-.5 4.5-1.9" />{off && <path d="M4.5 25 23.5 3.5" />}</Svg>
+
+/** Exported for anywhere that needs a tool's icon: <TOOL_ICONS.trendline size={22} /> */
+export const TOOL_ICONS = ICON
+const Ico = ({ id, size = 28 }) => { const C = ICON[id]; return C ? <C size={size} /> : null }
 
 const accent = 'var(--accent-purple-light)'
 const ACTIVE_BG = 'rgba(139,92,246,0.18)'
@@ -112,7 +149,7 @@ function MenuItem({ id, label, hint, on, onClick }) {
     <button type="button" role="menuitem" onClick={onClick}
             className="w-full flex items-center gap-3 pl-3 pr-4 h-[34px] text-left text-[13px] transition-colors hover:bg-white/[0.06]"
             style={{ color: on ? accent : 'var(--text-primary)', background: on ? ACTIVE_BG : undefined }}>
-      <span className="w-[22px] flex-shrink-0 flex" style={{ color: on ? accent : 'var(--text-secondary)' }}><Ico id={id} size={20} /></span>
+      <span className="w-6 flex-shrink-0 flex" style={{ color: on ? accent : 'var(--text-secondary)' }}><Ico id={id} size={24} /></span>
       <span className="flex-1 whitespace-nowrap">{label}</span>
       {hint && <span className="text-[11px] pl-4" style={{ color: 'var(--text-muted)' }}>{hint}</span>}
     </button>
@@ -128,6 +165,7 @@ export default function DrawingToolbar({
   const pick = (menuId, t, close) => { setLast(s => ({ ...s, [menuId]: t })); onTool(t); close() }
   const cursorActive = tool === 'cursor' || tool === 'eraser' || !tool
 
+  // Same order and grouping as the reference rail: cursor + drawing groups, text, emoji │ measure, zoom │ magnet, stay, lock, hide │ remove
   return (
     <div className="flex flex-col items-center py-2 gap-0.5 h-full flex-shrink-0 overflow-y-auto overflow-x-hidden" style={{ width: 52, scrollbarWidth: 'none', background: 'var(--bg-card)', borderRight: '1px solid var(--border-subtle)' }}>
       {/* cursors */}
@@ -140,7 +178,6 @@ export default function DrawingToolbar({
           </div>
         )}
       </FlyoutGroup>
-      <Divider />
 
       {TOOL_MENUS.map(m => {
         const cur = last[m.id]
@@ -165,7 +202,7 @@ export default function DrawingToolbar({
       <RailButton active={tool === 'text'} title="Text" onClick={() => onTool('text')}><Ico id="text" /></RailButton>
 
       <FlyoutGroup active={tool === 'emoji'} title={`Emojis — ${emoji} click to stamp, tab to choose`} onMain={() => onTool('emoji')}
-                   icon={<span style={{ fontSize: 20, lineHeight: 1, fontFamily: EMOJI_FONT }}>{emoji}</span>}>
+                   icon={<Ico id="emoji" />}>
         {(close) => <EmojiPicker recent={recentEmoji} onPick={(e) => { onEmoji(e); onTool('emoji'); close() }} />}
       </FlyoutGroup>
 
@@ -173,16 +210,15 @@ export default function DrawingToolbar({
       <RailButton active={tool === 'measure'} title="Measure (Alt+M)" onClick={() => onTool('measure')}><Ico id="ruler" /></RailButton>
       <RailButton active={tool === 'zoom'} title="Zoom in — drag a box" onClick={() => onTool('zoom')}><Ico id="zoom" /></RailButton>
 
-      <div className="flex-1 min-h-2" />
+      <Divider />
+      <RailButton on={magnet} title={`Magnet mode — snap to candle highs / lows / open / close: ${magnet ? 'on' : 'off'}`} onClick={onMagnet}><Ico id="magnet" /></RailButton>
+      <RailButton on={stay} title={`Stay in drawing mode: ${stay ? 'on' : 'off'}`} onClick={onStay}><StayIcon on={stay} /></RailButton>
+      <RailButton on={lockAll} title={lockAll ? 'Unlock all drawings' : 'Lock all drawings'} onClick={onLock}><LockIcon on={lockAll} /></RailButton>
+      <RailButton on={hideAll} title={hideAll ? 'Show all drawings' : 'Hide all drawings'} onClick={onHide}><EyeIcon off={hideAll} /></RailButton>
 
       <Divider />
-      <RailButton on={magnet} title={`Magnet mode — snap to candle highs / lows / open / close: ${magnet ? 'on' : 'off'}`} onClick={onMagnet}><Magnet size={22} strokeWidth={1.5} /></RailButton>
-      <RailButton on={stay} title={`Stay in drawing mode: ${stay ? 'on' : 'off'}`} onClick={onStay}><PenLine size={22} strokeWidth={1.5} /></RailButton>
-      <RailButton on={lockAll} title={lockAll ? 'Unlock all drawings' : 'Lock all drawings'} onClick={onLock}>{lockAll ? <Lock size={22} strokeWidth={1.5} /> : <Unlock size={22} strokeWidth={1.5} />}</RailButton>
-      <RailButton on={hideAll} title={hideAll ? 'Show all drawings' : 'Hide all drawings'} onClick={onHide}>{hideAll ? <EyeOff size={22} strokeWidth={1.5} /> : <Eye size={22} strokeWidth={1.5} />}</RailButton>
-      <Divider />
       <RailButton title="Remove all drawings" danger={hasDrawings} onClick={onClear}>
-        <span style={{ opacity: hasDrawings ? 1 : 0.5, display: 'flex' }}><Trash2 size={22} strokeWidth={1.5} /></span>
+        <span style={{ opacity: hasDrawings ? 1 : 0.5, display: 'flex' }}><Ico id="trash" /></span>
       </RailButton>
     </div>
   )

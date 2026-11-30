@@ -9,6 +9,7 @@ import { createRunner, defOf } from '../../lib/backtest/indicators'
 import { makeProjector } from '../../lib/backtest/projector'
 import { themeColors } from '../../lib/backtest/chartSettings'
 import { parseColor } from '../../lib/backtest/colors'
+import { TV_FONT, tvInterval } from '../../lib/backtest/tvStyle'
 
 export const CANDLE_UP = '#26B570'
 export const CANDLE_DOWN = '#D4263A'
@@ -142,7 +143,7 @@ const BacktestChart = forwardRef(function BacktestChart(
       autoSize: true,
       layout: {
         background: { type: ColorType.Solid, color: 'transparent' }, textColor: th.scaleText, fontSize: 12,
-        fontFamily: getComputedStyle(document.body).fontFamily, attributionLogo: true, panes: { separatorColor: 'rgba(255,255,255,0.08)' },
+        fontFamily: TV_FONT, attributionLogo: true, panes: { separatorColor: 'rgba(255,255,255,0.08)' },
       },
       crosshair: { mode: CrosshairMode.Normal },
       rightPriceScale: { minimumWidth: 74 }, leftPriceScale: { minimumWidth: 74 },
@@ -471,6 +472,12 @@ const BacktestChart = forwardRef(function BacktestChart(
   const bg = cv.bgType === 'gradient' ? `linear-gradient(180deg, ${cv.bg || th.bg}, ${cv.bg2 || th.bg2})` : (cv.bg || th.bg)
   const wm = cv.watermark
   const wmOn = wm.ticker || wm.interval || wm.description || wm.replay
+  // TradingView watermark: "XAUUSD, 15" in its own font at regular weight, the description under it at
+  // about half the size, both centred in the price pane (not under the price / time axes) and scaled to fit.
+  const wmLine1 = [wm.ticker && symbol, wm.interval && tvInterval(tfName)].filter(Boolean).join(', ')
+  const wmLine2 = wm.description && description && description !== symbol ? description : ''
+  const wmPane = (() => { try { const p = chartRef.current?.paneSize(0); if (p?.width) return { w: p.width, h: p.height } } catch { /* not ready */ } return { w: size.w, h: size.h } })()
+  const wmFont = Math.round(Math.max(22, Math.min(80, (wmPane.w * 0.6) / (Math.max(wmLine1.length, 6) * 0.56), wmPane.h * 0.2)))
   const showBtn = (mode) => mode === 'always' || (mode === 'hover' && hovered)
   const panes = ready && showBtn(cv.paneButtons) ? (() => {
     try {
@@ -487,11 +494,11 @@ const BacktestChart = forwardRef(function BacktestChart(
     <div ref={rootRef} className="relative w-full h-full overflow-hidden" style={{ background: bg }}
          onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}>
       {wmOn && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none select-none" style={{ color: wm.color || th.watermark }}>
-          {wm.ticker && <span style={{ fontSize: 56, fontWeight: 700, letterSpacing: 1 }}>{symbol}</span>}
-          {wm.interval && <span style={{ fontSize: 40, fontWeight: 700, marginTop: 2 }}>{tfName}</span>}
-          {wm.description && description && <span style={{ fontSize: 22, marginTop: 4 }}>{description}</span>}
-          {wm.replay && <span style={{ fontSize: 18, marginTop: 6 }}>Replay mode</span>}
+        <div className="absolute left-0 top-0 flex flex-col items-center justify-center text-center pointer-events-none select-none"
+             style={{ width: wmPane.w || '100%', height: wmPane.h || '100%', color: wm.color || th.watermark, fontFamily: TV_FONT, fontWeight: 400 }}>
+          {wmLine1 && <span style={{ fontSize: wmFont, lineHeight: 1 }}>{wmLine1}</span>}
+          {wmLine2 && <span style={{ fontSize: Math.round(wmFont * 0.45), lineHeight: 1, marginTop: Math.round(wmFont * 0.14) }}>{wmLine2}</span>}
+          {wm.replay && <span style={{ fontSize: Math.max(14, Math.round(wmFont * 0.3)), lineHeight: 1, marginTop: Math.round(wmFont * 0.14) }}>Replay mode</span>}
         </div>
       )}
       <div ref={wrapRef} className="absolute inset-0" />
