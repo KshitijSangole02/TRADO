@@ -130,7 +130,7 @@ const BacktestChart = forwardRef(function BacktestChart(
     const candle = up ? (y.body.on ? y.body.up : y.borders.up) : (y.body.on ? y.body.down : y.borders.down)
     const labelBg = s2.labelBg || candle
     const opts = {
-      price: last.close, color: lab.line ? (s2.symbolLineColor || labelBg) : CLEAR, lineWidth: 1, lineStyle: LineStyle.Solid,
+      price: last.close, color: lab.line ? (s2.symbolLineColor || labelBg) : CLEAR, lineWidth: 1, lineStyle: LineStyle.Dotted,   // TradingView draws the last-price line dotted
       axisLabelVisible: lab.value, title: lab.name ? symRef.current : '', axisLabelColor: labelBg, axisLabelTextColor: s2.labelText || textOn(labelBg),
     }
     if (lastLineRef.current) lastLineRef.current.applyOptions(opts)
