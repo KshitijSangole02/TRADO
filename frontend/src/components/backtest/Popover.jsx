@@ -60,9 +60,11 @@ export default function Popover({
       onClose?.()
     }
     const key = (e) => { if (e.key === 'Escape') onClose?.() }
-    window.addEventListener('pointerdown', down)
+    // Capture phase: a bar or panel that calls stopPropagation() on its own pointerdown (the floating drawing
+    // toolbar does) would otherwise hide the click from this listener, and two dropdowns could stay open together.
+    window.addEventListener('pointerdown', down, true)
     window.addEventListener('keydown', key)
-    return () => { window.removeEventListener('pointerdown', down); window.removeEventListener('keydown', key) }
+    return () => { window.removeEventListener('pointerdown', down, true); window.removeEventListener('keydown', key) }
   }, [open, onClose, anchorRef])
 
   if (!open) return null
