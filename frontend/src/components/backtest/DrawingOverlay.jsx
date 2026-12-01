@@ -79,10 +79,11 @@ const TimeTag = ({ x, y, h, paneW, text, bg, color = '#fff' }) => {
   )
 }
 
-const Handle = ({ h, bg, onDown }) => {
-  const common = { fill: bg, stroke: '#2962FF', strokeWidth: 2, style: { pointerEvents: 'auto', cursor: h.cursor || 'pointer' }, onPointerDown: onDown }
+const Handle = ({ h, bg, onDown, faint, onEnter, onLeave }) => {
+  const common = { fill: bg, stroke: '#2962FF', strokeWidth: h.small ? 1.5 : 2, opacity: faint ? 0.65 : 1, style: { pointerEvents: 'auto', cursor: h.cursor || 'pointer' }, onPointerDown: onDown, onPointerEnter: onEnter, onPointerLeave: onLeave }
+  const half = h.small ? 4 : 5
   return h.shape === 'square'
-    ? <rect x={h.x - 5} y={h.y - 5} width={10} height={10} rx={2.5} {...common} />
+    ? <rect x={h.x - half} y={h.y - half} width={half * 2} height={half * 2} rx={h.small ? 1.5 : 2.5} {...common} />
     : <circle cx={h.x} cy={h.y} r={5.5} {...common} />
 }
 
@@ -125,6 +126,7 @@ export default function DrawingOverlay({
     w, h, tfSecs, digits, spec, lastPrice: levels?.lastClose ?? null,
     barsBetween: (a, b) => proj?.barCountBetween(a, b) ?? 0,
     yToPrice: (y) => proj?.yToPrice(y), xToTime: (x) => proj?.xToTime(x),
+    lastTime: bars.length ? bars[bars.length - 1].time : null,
     onRemove: (id) => onDrawingsChange(drawingsRef.current.filter(x => x.id !== id), true),
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [proj, api.version, w, h, tfSecs, digits, spec, levels?.lastClose])
@@ -361,11 +363,15 @@ export default function DrawingOverlay({
   const selected = rendered.find(x => x.d.id === selectedId)
   const interactive = (!drawingTool && !lockAll) || eraser
 
+  // a long / short position also shows its (faint) handles while the pointer is on it, as TradingView does
+  const hoverPos = !draftRender && interactive && !eraser && hoverId && hoverId !== selectedId
+    ? rendered.find(x => x.d.id === hoverId && (x.d.type === 'long' || x.d.type === 'short') && !x.d.locked) : null
   // handles: the draft shows only the points already placed; a selected drawing shows all of them
   const handleSet = draftRender
     ? draftRender.handles.filter(hd => typeof hd.idx === 'number' && hd.idx < draft.points.length - 1)
-    : selected && interactive && !eraser && !selected.d.locked ? selected.r.handles : []
-  const handleOwner = draftRender ? null : selected?.d
+    : selected && interactive && !eraser && !selected.d.locked ? selected.r.handles
+    : hoverPos ? hoverPos.r.handles : []
+  const handleOwner = draftRender ? null : (selected && interactive && !eraser && !selected.d.locked ? selected.d : hoverPos?.d)
 
   // axis highlight (selected / being drawn) + always-on price tags
   const hi = draftRender || (selected && !hideAll ? selected.r : null)
@@ -593,7 +599,9 @@ export default function DrawingOverlay({
 
         {/* handles — hollow, filled with the chart background, blue rim (TradingView) */}
         {handleSet.map((hd) => (
-          <Handle key={String(hd.idx)} h={hd} bg={chartBg}
+          <Handle key={String(hd.idx)} h={hd} bg={chartBg} faint={!!hoverPos && !draftRender && !(selected && handleOwner === selected.d)}
+                  onEnter={handleOwner ? () => setHoverId(handleOwner.id) : undefined}
+                  onLeave={handleOwner ? () => setHoverId(id => (id === handleOwner.id ? null : id)) : undefined}
                   onDown={handleOwner ? (e) => beginDrag(e, handleOwner, 'handle', hd.idx) : undefined} />
         ))}
 

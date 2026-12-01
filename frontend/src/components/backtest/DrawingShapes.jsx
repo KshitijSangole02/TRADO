@@ -1,6 +1,7 @@
 import { DASHES, FIB_LEVELS, lineToBounds, measureInfo, positionInfo, fmtDur, smoothPath, styleOf } from '../../lib/backtest/drawings'
 import { colorHex, colorAlpha } from '../../lib/backtest/colors'
 import { EMOJI_FONT } from '../../lib/backtest/emojiData'
+import { TV_FONT } from '../../lib/backtest/tvStyle'
 
 const HIT = 12                      // invisible stroke width used for click targets
 const FONT = '"Trebuchet MS", Roboto, -apple-system, "Segoe UI", sans-serif'
@@ -14,17 +15,28 @@ const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
 const fillOf = (s, on = true) => (on === false ? { fill: 'none' } : { fill: colorHex(s.fill), fillOpacity: (s.fillOpacity ?? 0.2) * colorAlpha(s.fill) })
 const strokeOf = (s, w) => ({ stroke: s.color, strokeWidth: w ?? s.width, strokeDasharray: DASHES[s.dash], strokeLinecap: s.dash === 'dotted' ? 'round' : 'butt', strokeLinejoin: 'round' })
 
+let _measureCtx
+/** Real text width (canvas) so a pill hugs its text in whatever font it is drawn in; falls back to an estimate. */
+function textWidth(text, size, font, weight = 400) {
+  try {
+    _measureCtx = _measureCtx || document.createElement('canvas').getContext('2d')
+    _measureCtx.font = `${weight} ${size}px ${font}`
+    return _measureCtx.measureText(text).width
+  } catch { return text.length * size * 0.56 }
+}
+
 /** Rounded label with a solid background — the pills TradingView puts on stats, targets and measures. Width is estimated (no DOM measuring while rendering). */
-export function Pill({ x, y, lines, fill, color = '#fff', size = 12, anchor = 'middle', stroke, weight = 400 }) {
+export function Pill({ x, y, lines, fill, color = '#fff', size = 12, anchor = 'middle', stroke, weight = 400, font }) {
   const arr = Array.isArray(lines) ? lines : [lines]
-  const w = Math.max(...arr.map(l => l.length)) * size * 0.58 + 14
-  const lh = size + 3, h = arr.length * lh + 7
+  // `font` given → measured width and TradingView's tighter label box; otherwise the older estimated box
+  const w = font ? Math.max(...arr.map(l => textWidth(l, size, font, weight))) + 12 : Math.max(...arr.map(l => l.length)) * size * 0.58 + 14
+  const lh = font ? size + 1.5 : size + 3, h = font ? arr.length * lh + 4 : arr.length * lh + 7
   const left = anchor === 'middle' ? x - w / 2 : anchor === 'end' ? x - w : x
   return (
     <g style={{ pointerEvents: 'none' }}>
-      <rect x={left} y={y - h / 2} width={w} height={h} rx={4} fill={fill} stroke={stroke} strokeWidth={stroke ? 1.2 : 0} />
+      <rect x={left} y={y - h / 2} width={w} height={h} rx={font ? 3.5 : 4} fill={fill} stroke={stroke} strokeWidth={stroke ? 1 : 0} />
       {arr.map((l, i) => (
-        <text key={i} x={left + w / 2} y={y - h / 2 + 3.5 + lh * (i + 0.5)} textAnchor="middle" dominantBaseline="central" fontSize={size} fill={color} fontFamily={FONT} fontWeight={weight}>{l}</text>
+        <text key={i} x={left + w / 2} y={font ? y - h / 2 + 2 + lh * (i + 0.5) : y - h / 2 + 3.5 + lh * (i + 0.5)} textAnchor="middle" dominantBaseline="central" fontSize={size} fill={color} fontFamily={font || FONT} fontWeight={weight}>{l}</text>
       ))}
     </g>
   )
@@ -281,26 +293,37 @@ export function renderDrawing(d, ctx) {
       const mx = (x0 + x1) / 2
       const green = s.fill, red = s.stopFill || RED_FALLBACK
       const money = ctx.spec && info.lots > 0
-      const tText = `Target: ${fmt(info.reward, digits)} (${fmt(info.rewardPct, 2)}%)${info.rewardPips != null ? ` ${fmt(info.rewardPips, 1)}` : ''}${money ? `, ${usd(info.rewardUsd)}` : ''}`
-      const sText = `Stop: ${fmt(info.risk, digits)} (${fmt(info.riskPct, 2)}%)${info.riskPips != null ? ` ${fmt(info.riskPips, 1)}` : ''}${money ? `, ${usd(-info.riskUsdAtStop)}` : ''}`
-      const pnlLines = [`Open PnL: ${money && info.hasLast ? usd(info.open) : '—'}${money ? `, Lots: ${info.lots}` : ''}`, `Risk/reward ratio: ${fmt(info.rr, 2)}`]
+      const acct = Number(s.accountSize) || 0
+      // TradingView's wording:  Target: 36.502 (1.009%) 3,650.2, Amount: 1077.37  ·  Stop: …  ·  Open PnL: 16.418, Qty: 2 / Risk/reward ratio: 3.87
+      // "Amount" is the account balance if that level is hit (account ± the profit / loss at it).
+      const tText = `Target: ${fmt(info.reward, digits)} (${fmt(info.rewardPct, 3)}%)${info.rewardPips != null ? ` ${fmt(info.rewardPips, 1)}` : ''}${money ? `, Amount: ${(acct + info.rewardUsd).toFixed(2)}` : ''}`
+      const sText = `Stop: ${fmt(info.risk, digits)} (${fmt(info.riskPct, 3)}%)${info.riskPips != null ? ` ${fmt(info.riskPips, 1)}` : ''}${money ? `, Amount: ${(acct - info.riskUsdAtStop).toFixed(2)}` : ''}`
+      const pnlLines = [`Open PnL: ${money && info.hasLast ? fmt(info.open, 2) : '—'}${money ? `, Lots: ${info.lots}` : ''}`, `Risk/reward ratio: ${fmt(info.rr, 2)}`]
       const pnlCol = info.open >= 0 ? green : red
-      const show = s.alwaysStats === true || selected || hovered   // Target / Stop / P&L pills and axis tags only while pointed at or selected
+      // details (and the price tags on the axis) only while the pointer is on the tool or it is selected
+      const show = s.alwaysStats === true || selected || hovered
       const long = info.long
+      const fs = s.fontSize || 12
+      const pillH = fs + 5.5                                   // one-line pill height
+      // dashed line from the entry to the latest price while the replay is inside the box
+      const lastPx = ctx.lastTime != null && Number.isFinite(ctx.lastPrice) && ctx.lastTime >= d.points[0].time ? ctx.px({ time: ctx.lastTime, price: ctx.lastPrice }) : null
+      const progress = lastPx && lastPx.x >= x0 && lastPx.x <= x1 ? lastPx : null
       return {
         el: (<>
           <rect x={x0} y={Math.min(yE, yT)} width={x1 - x0} height={Math.abs(yT - yE)} fill={colorHex(green)} fillOpacity={s.fillOpacity} style={{ pointerEvents: 'all' }} />
           <rect x={x0} y={Math.min(yE, yS)} width={x1 - x0} height={Math.abs(yS - yE)} fill={colorHex(red)} fillOpacity={s.fillOpacity} style={{ pointerEvents: 'all' }} />
-          <line x1={x0} y1={yE} x2={x1} y2={yE} stroke={s.color} strokeWidth={s.width + 1} style={{ pointerEvents: 'none' }} />
+          <line x1={x0} y1={yE} x2={x1} y2={yE} stroke={s.color} strokeWidth={s.width} style={{ pointerEvents: 'none' }} />
+          {progress && <line x1={x0} y1={yE} x2={progress.x} y2={progress.y} stroke={s.color} strokeWidth={1} strokeDasharray="4 4" style={{ pointerEvents: 'none' }} />}
           {show && <>
-            <Pill x={mx} y={yT + (long ? -15 : 15)} lines={tText} fill={colorHex(green)} color={s.textColor} size={11.5} />
-            <Pill x={mx} y={yS + (long ? 15 : -15)} lines={sText} fill={colorHex(red)} color={s.textColor} size={11.5} />
-            <Pill x={mx} y={yE + (long ? 24 : -24)} lines={s.compact ? pnlLines.slice(0, 1) : pnlLines} fill={colorHex(pnlCol)} color={s.textColor} size={11.5} stroke="rgba(255,255,255,0.9)" />
+            <Pill x={mx} y={yT + (long ? -1 : 1) * (pillH / 2 + 4)} lines={tText} fill={colorHex(green)} color={s.textColor} size={fs} font={TV_FONT} />
+            <Pill x={mx} y={yS + (long ? 1 : -1) * (pillH / 2 + 4)} lines={sText} fill={colorHex(red)} color={s.textColor} size={fs} font={TV_FONT} />
+            <Pill x={mx} y={yE + (long ? -1 : 1) * ((s.compact ? 1 : 2) * (fs + 1.5) / 2 + 6)} lines={s.compact ? pnlLines.slice(0, 1) : pnlLines} fill={colorHex(pnlCol)} color={s.textColor} size={fs} font={TV_FONT} stroke="rgba(255,255,255,0.9)" />
           </>}
         </>),
+        // TradingView: target, entry and stop on the LEFT edge, the width handle on the right edge of the entry line
         handles: [
-          { x: mx, y: yT, idx: 'target', shape: 'square', cursor: 'ns-resize' }, { x: mx, y: yS, idx: 'stop', shape: 'square', cursor: 'ns-resize' },
-          { x: x0, y: yE, idx: 'left', cursor: 'ew-resize' }, { x: x1, y: yE, idx: 'right', cursor: 'ew-resize' },
+          { x: x0, y: yT, idx: 'target', shape: 'square', small: true, cursor: 'ns-resize' }, { x: x0, y: yS, idx: 'stop', shape: 'square', small: true, cursor: 'ns-resize' },
+          { x: x0, y: yE, idx: 'left', shape: 'square', small: true, cursor: 'move' }, { x: x1, y: yE, idx: 'right', shape: 'square', small: true, cursor: 'ew-resize' },
         ],
         range: range([dpts[0], dpts[1]], [info.target, info.stop]),
         chips: show && s.priceLabels !== false ? [{ price: info.target, color: colorHex(green) }, { price: info.stop, color: colorHex(red) }, { price: info.entry, color: '#363A45' }] : undefined,

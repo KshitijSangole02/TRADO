@@ -324,7 +324,12 @@ export function applyHandle(d, idx, m, tfSecs = 60) {
     if (idx === 'target') pts[1].price = m.price
     else if (idx === 'stop') pts[2].price = m.price
     else if (idx === 'right') { const t = Math.max(m.time, pts[0].time + tfSecs); pts[1].time = t; pts[2].time = t }
-    else if (idx === 'left') pts[0].time = Math.min(m.time, pts[1].time - tfSecs)
+    else if (idx === 'left') {
+      // the entry handle moves the entry in time AND price (target / stop stay where they are), kept strictly between them
+      pts[0].time = Math.min(m.time, pts[1].time - tfSecs)
+      const lo = Math.min(pts[1].price, pts[2].price), hi = Math.max(pts[1].price, pts[2].price), pad = (hi - lo) * 0.02
+      pts[0].price = Math.min(Math.max(m.price, lo + pad), hi - pad)
+    }
     else return movePositionPoint(d.points, idx, m)
     return pts
   }
