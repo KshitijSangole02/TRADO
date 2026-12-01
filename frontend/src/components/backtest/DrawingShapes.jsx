@@ -285,7 +285,7 @@ export function renderDrawing(d, ctx) {
       const sText = `Stop: ${fmt(info.risk, digits)} (${fmt(info.riskPct, 2)}%)${info.riskPips != null ? ` ${fmt(info.riskPips, 1)}` : ''}${money ? `, ${usd(-info.riskUsdAtStop)}` : ''}`
       const pnlLines = [`Open PnL: ${money && info.hasLast ? usd(info.open) : '—'}${money ? `, Lots: ${info.lots}` : ''}`, `Risk/reward ratio: ${fmt(info.rr, 2)}`]
       const pnlCol = info.open >= 0 ? green : red
-      const show = s.showLabels !== false || selected || hovered
+      const show = s.alwaysStats === true || selected || hovered   // Target / Stop / P&L pills and axis tags only while pointed at or selected
       const long = info.long
       return {
         el: (<>
@@ -303,7 +303,7 @@ export function renderDrawing(d, ctx) {
           { x: x0, y: yE, idx: 'left', cursor: 'ew-resize' }, { x: x1, y: yE, idx: 'right', cursor: 'ew-resize' },
         ],
         range: range([dpts[0], dpts[1]], [info.target, info.stop]),
-        chips: s.priceLabels !== false ? [{ price: info.target, color: colorHex(green) }, { price: info.stop, color: colorHex(red) }, { price: info.entry, color: '#363A45' }] : undefined,
+        chips: show && s.priceLabels !== false ? [{ price: info.target, color: colorHex(green) }, { price: info.stop, color: colorHex(red) }, { price: info.entry, color: '#363A45' }] : undefined,
       }
     }
 

@@ -33,9 +33,24 @@ export function makeProjector({ chart, series, getBars, getTfSecs }) {
     return bars[i].time + f * (bars[i + 1].time - bars[i].time)
   }
 
-  const timeToX = (t) => {
+  /**
+   * x of a logical (bar) index. The chart library only places whole indexes reliably — a fractional one (a time that
+   * falls between two bars, e.g. on a weekend gap) can come back as 0, which threw a dragged drawing's edge to the
+   * left of the pane — so a fractional index is interpolated between its two neighbouring bars.
+   */
+  const logicalToX = (l) => {
+    if (l == null) return null
+    const f = Math.floor(l)
+    if (f === l) return ts().logicalToCoordinate(l)
+    const x0 = ts().logicalToCoordinate(f), x1 = ts().logicalToCoordinate(f + 1)
+    return x0 == null || x1 == null ? null : x0 + (l - f) * (x1 - x0)
+  }
+  const timeToX = (t) => logicalToX(timeToLogical(t))
+  /** `t` moved by a whole number of bars — a drawing dragged this way keeps its width in bars across weekends and the empty future. */
+  const shiftTime = (t, dBars) => {
     const l = timeToLogical(t)
-    return l == null ? null : ts().logicalToCoordinate(l)
+    const out = l == null ? null : logicalToTime(l + dBars)
+    return out == null ? null : Math.round(out)
   }
   const xToTime = (x) => {
     const l = ts().coordinateToLogical(x)
@@ -90,5 +105,5 @@ export function makeProjector({ chart, series, getBars, getTfSecs }) {
     return a == null || b == null ? null : b - a
   }
 
-  return { timeToLogical, logicalToTime, timeToX, barX, xToTime, snapX, priceToY, yToPrice, toPx, toMarket, barCountBetween }
+  return { timeToLogical, logicalToTime, timeToX, shiftTime, barX, xToTime, snapX, priceToY, yToPrice, toPx, toMarket, barCountBetween }
 }

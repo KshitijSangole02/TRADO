@@ -275,7 +275,7 @@ export default function DrawingOverlay({
     e.preventDefault()
     const m0 = proj.toMarket(local(e))
     if (!m0) return
-    dragRef.current = { id: d.id, kind, idx, m0, orig: d.points.map(p => ({ ...p })), changed: false, type: d.type }
+    dragRef.current = { id: d.id, kind, idx, m0, l0: proj.snapX(local(e).x)?.logical ?? null, orig: d.points.map(p => ({ ...p })), changed: false, type: d.type }
     latest.current = drawingsRef.current
     window.addEventListener('pointermove', onWinMove)
     window.addEventListener('pointerup', onWinUp)
@@ -291,7 +291,13 @@ export default function DrawingOverlay({
     if (g.kind === 'move' && g.type === 'alert') {
       pts = g.orig.map(p => ({ time: p.time, price: p.price + (m.price - g.m0.price) }))
     } else if (g.kind === 'move') {
-      pts = movePoints(g.orig, m.time - g.m0.time, m.price - g.m0.price)
+      // Move by whole BARS, not by seconds: weekends / market gaps and the empty future are not the same width in
+      // time as on screen, so a time shift stretched and squashed the shape (and could leave an edge between bars).
+      const l = proj.snapX(pxp.x)?.logical
+      const dBars = l != null && g.l0 != null ? l - g.l0 : null
+      pts = dBars == null
+        ? movePoints(g.orig, m.time - g.m0.time, m.price - g.m0.price)
+        : g.orig.map(p => ({ time: proj.shiftTime(p.time, dBars) ?? p.time + (m.time - g.m0.time), price: p.price + (m.price - g.m0.price) }))
     } else if (g.type === 'circle') {
       const c = proj.toPx(g.orig[0]), r = c ? Math.hypot(pxp.x - c.x, pxp.y - c.y) : 0
       const edge = c && proj.toMarket({ x: c.x + r, y: c.y })

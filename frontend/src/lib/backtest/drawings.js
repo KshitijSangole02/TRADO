@@ -101,7 +101,7 @@ export function defaultStyleFor(type) {
   const s = { ...DEFAULT_STYLE }
   if (type === 'long' || type === 'short') Object.assign(s, {
     color: '#9598A1', fill: GREEN, stopFill: RED, fillOpacity: 0.2, width: 1, textColor: '#FFFFFF',
-    accountSize: 10000, riskPct: 1, showLabels: true, compact: false, priceLabels: true,
+    accountSize: 10000, riskPct: 1, alwaysStats: false, compact: false, priceLabels: true,
   })
   if (type === 'rect' || type === 'ellipse' || type === 'circle' || type === 'triangle') Object.assign(s, { width: 1, bold: false, italic: false, vAlign: 'middle', hAlign: 'center' })
   if (type === 'measure' || type === 'priceRange' || type === 'dateRange') Object.assign(s, { color: BLUE, fill: BLUE, fillOpacity: 0.2, width: 1 })
@@ -138,12 +138,31 @@ export function makeDrawing(type, points, extra = {}) {
  * Long / short position tool: entry + a stop and target spaced from recent volatility
  * (2 × average range stop, 2R target) and a 30-bar width. Handles let the user reshape it.
  */
+/** `time` moved `k` bars along the visible bars (extrapolated with the timeframe's width past either end). */
+function addBars(bars, tfSecs, time, k) {
+  const n = bars.length
+  if (!n) return time + k * tfSecs
+  let l
+  if (time <= bars[0].time) l = (time - bars[0].time) / tfSecs
+  else if (time >= bars[n - 1].time) l = n - 1 + (time - bars[n - 1].time) / tfSecs
+  else {
+    let lo = 0, hi = n - 1
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (bars[mid].time <= time) lo = mid; else hi = mid }
+    l = lo + (time - bars[lo].time) / (bars[hi].time - bars[lo].time)
+  }
+  l += k
+  if (l <= 0) return Math.round(bars[0].time + l * tfSecs)
+  if (l >= n - 1) return Math.round(bars[n - 1].time + (l - (n - 1)) * tfSecs)
+  const i = Math.floor(l)
+  return Math.round(bars[i].time + (l - i) * (bars[i + 1].time - bars[i].time))
+}
+
 export function defaultPosition(type, anchor, bars, tfSecs) {
   const recent = bars.slice(-20)
   const avg = recent.length ? recent.reduce((s, b) => s + (b.high - b.low), 0) / recent.length : anchor.price * 0.002
   const stop = Math.max(avg * 2, anchor.price * 0.0005)
   const long = type === 'long'
-  const end = anchor.time + tfSecs * 30
+  const end = addBars(bars, tfSecs, anchor.time, 30)      // 30 BARS wide (not 30 calendar periods, which is ~21 bars across weekends)
   return [
     { time: anchor.time, price: anchor.price },                                  // entry (left edge)
     { time: end, price: long ? anchor.price + stop * 2 : anchor.price - stop * 2 }, // target (right edge)

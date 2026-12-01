@@ -380,7 +380,7 @@ export function DrawingSettingsDialog({ drawing, digits, onApply, onClose }) {
         <Check2 checked={s.priceLabels !== false} onChange={(v) => set({ priceLabels: v })} label="Price labels" />
       </Section>
       <Section title="Info">
-        <Check2 checked={s.showLabels !== false} onChange={(v) => set({ showLabels: v })} label="Always show stats" />
+        <Check2 checked={s.alwaysStats === true} onChange={(v) => set({ alwaysStats: v })} label="Always show stats" />
         <Check2 checked={!!s.compact} onChange={(v) => set({ compact: v })} label="Compact stats mode" />
       </Section>
     </>)
