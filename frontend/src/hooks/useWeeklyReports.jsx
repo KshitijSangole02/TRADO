@@ -10,9 +10,9 @@ import { computeWeeklyReportContext, getWeekRange } from '../lib/analytics'
 // merged result (real numbers + AI copy) as one immutable snapshot row so
 // past weeks keep reading exactly as they did the day they were
 // generated, even if trades are later edited or deleted.
-export function useWeeklyReports(userId) {
+export function useWeeklyReports(userId, { fetchOnMount = true } = {}) {
   const [reports, setReports] = useState([])
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(fetchOnMount)
   const [generating, setGenerating] = useState(false)
   const [error, setError] = useState(null)
 
@@ -29,7 +29,9 @@ export function useWeeklyReports(userId) {
     setLoading(false)
   }, [userId])
 
-  useEffect(() => { fetchReports() }, [fetchReports])
+  // fetchOnMount:false → callers that only generate (e.g. the Journal's AI
+  // Weekly Summary button) skip downloading the saved-reports list.
+  useEffect(() => { if (fetchOnMount) fetchReports() }, [fetchReports, fetchOnMount])
 
   const generateReport = useCallback(async ({ trades, accountBalance, accountId, weekOffset = 0 }) => {
     if (!userId) return { ok: false, message: 'Not signed in.' }
