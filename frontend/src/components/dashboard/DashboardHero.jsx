@@ -88,7 +88,10 @@ export default function DashboardHero({
         {/* ── Left: greeting + Today's P&L ── */}
         <div className="min-w-0">
           <p className="text-sm md:text-base" style={{ color: 'var(--text-secondary)' }}>Good {greeting()},</p>
-          <h1 className="text-3xl md:text-4xl font-bold leading-tight mt-0.5 truncate" style={{ color: 'var(--text-primary)' }}>
+          {/* truncate = overflow:hidden, so the box needs room BELOW the baseline or the
+              descenders of j / g / y / p get sliced off. pb-2 enlarges the clip box;
+              -mb-2 cancels it out so the surrounding layout doesn't move. */}
+          <h1 className="text-3xl md:text-4xl font-bold leading-tight pb-2 -mb-2 mt-0.5 truncate" style={{ color: 'var(--text-primary)' }}>
             {name}
           </h1>
 
