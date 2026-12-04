@@ -1,15 +1,14 @@
 import { useMemo, useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import {
-  Activity, Wallet, TrendingUp, Flame, Trophy,
-  RefreshCw, Plug, Sparkles, Plus,
-} from 'lucide-react'
+import { Sparkles } from 'lucide-react'
 import { motion } from 'framer-motion'
 import { LineChart, Line, BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, ReferenceLine, Tooltip, ResponsiveContainer } from 'recharts'
 import PageWrapper from '../components/layout/PageWrapper'
-import RollingNumber from '../components/ui/RollingNumber'
 import TradeScoreRadar, { computeTradeScore, TradeScoreGrid } from '../components/charts/TradeScoreRadar'
 import TradoAiScoreCard from '../components/charts/TradoAiScoreCard'
+import DashboardHero from '../components/dashboard/DashboardHero'
+import DashboardStatRow from '../components/dashboard/DashboardStatRow'
+import MonthShareModal from '../components/dashboard/MonthShareModal'
 import RecentTradesSection from '../components/dashboard/RecentTradesSection'
 import EquityCurveCard from '../components/dashboard/EquityCurveCard'
 import ProfitDistributionCard from '../components/dashboard/ProfitDistributionCard'
@@ -19,7 +18,7 @@ import TradingHeatmap, { pickHeatmapYear } from '../components/charts/TradingHea
 import { useAuth } from '../hooks/useAuth'
 import { useTrades } from '../hooks/useTrades'
 import { useTimeFormat } from '../hooks/useTimeFormat'
-import { computeStats, buildEquityCurve, getTodayPnl, getMonthStats, formatPnl, pnlColor, greeting } from '../lib/utils'
+import { computeStats, buildEquityCurve, getTodayPnl, getMonthStats, formatPnl, pnlColor } from '../lib/utils'
 import {
   computeTradoAiScore, computeSymbolBreakdown, computeEquityCurveStats,
   computeProfitDistribution, computeHourlyPerformance,
@@ -31,83 +30,16 @@ const DOW_FULL   = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday',
 const WEEK_ORDER = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday']
 const DOW_SHORT  = { Sunday:'Sun', Monday:'Mon', Tuesday:'Tue', Wednesday:'Wed', Thursday:'Thu', Friday:'Fri', Saturday:'Sat' }
 
-// ─── Small rounded icon badge used inside stat tiles ──────────────────────────
-function IconBadge({ icon: Icon, color, bg, onClick, title }) {
-  const El = onClick ? 'button' : 'div'
-  return (
-    <El onClick={onClick} title={title}
-        className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 transition-transform"
-        style={{ background: bg || 'rgba(255,255,255,0.05)', cursor: onClick ? 'pointer' : 'default' }}
-        onMouseEnter={onClick ? (e => e.currentTarget.style.transform = 'scale(1.06)') : undefined}
-        onMouseLeave={onClick ? (e => e.currentTarget.style.transform = 'scale(1)') : undefined}>
-      <Icon size={15} style={{ color: color || 'var(--text-muted)' }} />
-    </El>
-  )
-}
-
-// ─── Large top stat card ──────────────────────────────────────────────────────
-// Pass `rawValue` + `format` to render through RollingNumber — each digit
-// rolls vertically to its new value (odometer-style) whenever `rawValue`
-// changes, matching the broker's own live P&L ticker. This applies any time
-// the number can change (Today, Total P&L, Balance), not just while a
-// position happens to be open. `showLiveDot` is purely cosmetic — it shows
-// the pulsing "LIVE" badge for cards actively streaming from an open
-// position. Omit `rawValue`/`format` and pass a pre-formatted `value`
-// string for static cards.
-function BigCard({ label, value, rawValue, format, valueColor, sub, icon: Icon, iconColor, iconBg, showLiveDot, children }) {
-  return (
-    <div className="stat-tile p-6">
-      <div className="flex items-start justify-between mb-4">
-        <span className="text-sm flex items-center gap-2" style={{ color: 'var(--text-muted)' }}>
-          {label}
-          {showLiveDot && (
-            <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full"
-                  style={{ color: 'var(--positive-green)', background: 'rgba(34,197,94,0.12)' }}>
-              <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: 'var(--positive-green)' }} />
-              LIVE
-            </span>
-          )}
-        </span>
-        <div className="flex items-center gap-2 flex-shrink-0">
-          {Icon && <IconBadge icon={Icon} color={iconColor} bg={iconBg} />}
-        </div>
-      </div>
-      {format ? (
-        <RollingNumber value={rawValue} format={format}
-                        className="text-3xl font-bold leading-tight" style={{ color: valueColor || 'var(--text-primary)' }} />
-      ) : (
-        <p className="text-3xl font-bold leading-tight" style={{ color: valueColor || 'var(--text-primary)' }}>{value}</p>
-      )}
-      {sub && <p className="text-sm mt-1.5" style={{ color: 'var(--text-muted)' }}>{sub}</p>}
-      {children}
-    </div>
-  )
-}
-
-// ─── Small secondary stat card ────────────────────────────────────────────────
-function SmallCard({ label, value, valueColor, sub, subColor, icon: Icon, iconColor, iconBg }) {
-  return (
-    <div className="stat-tile p-5">
-      <div className="flex items-center justify-between mb-3">
-        <span className="text-sm" style={{ color: 'var(--text-muted)' }}>{label}</span>
-        {Icon && <IconBadge icon={Icon} color={iconColor} bg={iconBg} />}
-      </div>
-      <p className="text-2xl font-bold leading-none" style={{ color: valueColor || 'var(--text-primary)' }}>{value}</p>
-      {sub && <p className="text-xs mt-1.5" style={{ color: subColor || 'var(--text-muted)' }}>{sub}</p>}
-    </div>
-  )
-}
-
 export default function Dashboard() {
   const { user, profile } = useAuth()
   const { trades, account, loading, syncing, syncTrades, isManualAccount } = useTrades(user?.id)
   const navigate = useNavigate()
+  const [shareMonthOpen, setShareMonthOpen] = useState(false)
 
   const stats = computeStats(trades)
   const curve = buildEquityCurve(trades)
   const today = getTodayPnl(trades)
   const monthStats = getMonthStats(trades)
-  const monthName  = new Date().toLocaleDateString('en-US', { month: 'long' })
   const name  = profile?.full_name || user?.user_metadata?.full_name || 'Trader'
 
   const closedTrades = trades.filter(t => t.status === 'closed')
@@ -253,43 +185,24 @@ export default function Dashboard() {
 
   if (loading) return (
     <PageWrapper>
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
-        {[...Array(3)].map((_,i) => <div key={i} className="skeleton h-32 rounded-2xl" />)}
+      <div className="skeleton h-64 rounded-[28px] mb-4" />
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 mb-4">
+        {[...Array(6)].map((_,i) => <div key={i} className="skeleton h-[88px] rounded-2xl" />)}
       </div>
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-        {[...Array(4)].map((_,i) => <div key={i} className="skeleton h-24 rounded-2xl" />)}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="skeleton h-96 rounded-[20px]" />
+        <div className="skeleton h-96 rounded-[20px]" />
       </div>
     </PageWrapper>
   )
 
   return (
     <PageWrapper>
-      {/* ── Greeting row ──────────────────────────────────────────────────── */}
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h1 className="text-2xl font-bold" style={{ color: 'var(--text-primary)' }}>
-            Good {greeting()},{' '}
-            <span style={{ color: 'var(--accent-purple-light)' }}>{name}</span>
-          </h1>
-          <p className="text-sm mt-0.5" style={{ color: 'var(--text-muted)' }}>Here's your trading performance overview</p>
-        </div>
-
-        {!account ? (
-          <button onClick={() => navigate('/accounts')} className="btn-teal text-sm px-4 py-2">
-            <Plug size={14} /> Connect Account
-          </button>
-        ) : isManualAccount ? (
-          <button onClick={() => navigate('/trades')} className="btn-primary text-sm px-4 py-2">
-            <Plus size={14} /> Add Trade
-          </button>
-        ) : (
-          <button onClick={syncTrades} disabled={syncing}
-                  className="btn-primary text-sm px-4 py-2 disabled:opacity-60">
-            <RefreshCw size={14} className={syncing ? 'animate-spin' : ''} />
-            {syncing ? 'Syncing…' : 'Sync Trades'}
-          </button>
-        )}
-      </div>
+      {/* ── Hero: greeting + live Today's P&L (realized + open) + mini cards ── */}
+      <DashboardHero
+        name={name} today={today} stats={stats} currentBalance={currentBalance} bestDay={bestDay}
+        account={account} isManualAccount={isManualAccount} syncing={syncing} onSync={syncTrades}
+      />
 
       {/* ── No account CTA ────────────────────────────────────────────────── */}
       {!account && (
@@ -302,128 +215,17 @@ export default function Dashboard() {
         </motion.div>
       )}
 
-      {/* ── Row 1: 3 large stat cards ─────────────────────────────────────── */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
-
-        {/* Today — while any position is open, the headline switches fully
-            to live unrealized P&L (that's the number that matters right
-            now). The moment nothing is open, it switches back to plain
-            today's realized P&L, exactly as before. */}
-        <BigCard
-          label="Today"
-          rawValue={today.openCount > 0 ? today.unrealized : today.realized}
-          format={formatPnl}
-          valueColor={pnlColor(today.openCount > 0 ? today.unrealized : today.realized)}
-          sub={
-            today.openCount > 0
-              ? `Unrealized · ${today.openCount} open position${today.openCount > 1 ? 's' : ''}`
-              : new Date().toLocaleDateString('en-US', { weekday:'long', month:'short', day:'numeric' })
-          }
-          icon={Activity} iconColor="#22C55E" iconBg="rgba(34,197,94,0.12)"
-        >
-          {today.openCount > 0 && (
-            <div className="flex items-center gap-1.5 mt-2">
-              <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: '#22C55E' }} />
-              <span className="text-[11px] font-semibold tracking-wide" style={{ color: '#22C55E' }}>
-                LIVE
-              </span>
-            </div>
-          )}
-        </BigCard>
-
-        {/* Current Balance — moves with every trade update (open P&L ticking
-            or a trade closing), so it gets the same rolling-digit treatment
-            as Today/Total P&L. */}
-        <BigCard
-          label="Current Balance"
-          rawValue={currentBalance}
-          format={(v) => `$${v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})}`}
-          sub={account ? `${account.broker_name || 'MT5'} · #${account.account_number}` : 'Broker account'}
-          icon={Wallet} iconColor="#8B5CF6" iconBg="rgba(139,92,246,0.12)"
-        />
-
-        {/* Total P&L — the full picture: every closed trade's realized P&L
-            plus any open position's live unrealized P&L, exactly like the
-            broker's own tile. Ticks in real time while positions are open. */}
-        <BigCard
-          label="Total P&L"
-          rawValue={stats.totalPnl}
-          format={formatPnl}
-          valueColor={pnlColor(stats.totalPnl)}
-          showLiveDot={openCount > 0}
-          icon={TrendingUp} iconColor="#22C55E" iconBg="rgba(34,197,94,0.12)"
-        >
-          <div className="flex items-center justify-between mt-2">
-            <span className="text-sm" style={{ color: 'var(--text-muted)' }}>Gross P&L</span>
-            <RollingNumber value={stats.totalPnl} format={formatPnl}
-                            className="text-sm font-semibold" style={{ color: pnlColor(stats.totalPnl) }} />
-          </div>
-          <div className="flex items-center gap-1.5 text-sm mt-3 pt-3"
-               style={{ borderTop: '1px solid rgba(255,255,255,0.06)', color: 'var(--text-muted)' }}>
-            <span>{trades.length} trades</span>
-            <span style={{ color: 'var(--text-muted)', opacity: 0.4 }}>·</span>
-            <span style={{ color: '#A78BFA', fontWeight: 600 }}>{openCount} open</span>
-            <span style={{ color: 'var(--text-muted)', opacity: 0.4 }}>·</span>
-            <span>{stats.winRate.toFixed(0)}% win rate</span>
-          </div>
-        </BigCard>
-      </div>
-
-      {/* ── Row 2: 4 small stat cards ─────────────────────────────────────── */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-
-        <SmallCard
-          label="Streak"
-          value={<><span style={{ color: stats.streakType==='win' ? '#22C55E' : '#EF4444' }}>{stats.streak}</span>{' '}
-                  <span style={{ color: 'var(--text-primary)', fontWeight: 600, fontSize: '0.9rem' }}>
-                    {stats.streakType==='win' ? 'wins' : 'losses'}
-                  </span></>}
-          sub={stats.streak === 0 ? 'No trades yet' : stats.streakType==='win' ? "🔥 You're on fire!" : '❄️ Cold streak'}
-          subColor={stats.streakType==='win' ? '#F59E0B' : '#60A5FA'}
-          icon={Flame} iconColor={stats.streakType==='win' ? '#F59E0B' : '#6B7280'}
-          iconBg={stats.streakType==='win' ? 'rgba(245,158,11,0.12)' : 'rgba(255,255,255,0.05)'}
-        />
-
-        <div className="stat-tile p-5">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-sm" style={{ color: 'var(--text-muted)' }}>{monthName}</span>
-            <div className="flex items-center gap-2 flex-shrink-0">
-              <TrendingUp size={15} style={{ color: pnlColor(monthStats.pnl) }} />
-            </div>
-          </div>
-          <p className="text-2xl font-bold leading-none" style={{ color: pnlColor(monthStats.pnl) }}>
-            {formatPnl(monthStats.pnl)}
-          </p>
-          <p className="text-xs mt-1.5" style={{ color: 'var(--text-muted)' }}>
-            {monthStats.count} {monthStats.count === 1 ? 'trade' : 'trades'} this month
-          </p>
-        </div>
-
-        <SmallCard
-          label="Biggest Win"
-          value={`+$${Math.max(0, stats.bestTrade).toFixed(2)}`}
-          valueColor="#22C55E"
-          sub="Single trade best"
-          icon={TrendingUp} iconColor="#22C55E" iconBg="rgba(34,197,94,0.12)"
-        />
-
-        <SmallCard
-          label="Best Day"
-          value={bestDay ? `${bestDay.pnl>=0?'+':'-'}$${Math.abs(bestDay.pnl).toFixed(2)}` : '—'}
-          valueColor="#F59E0B"
-          sub={bestDay ? new Date(bestDay.date).toLocaleDateString('en-US',{month:'short',day:'numeric'}) : 'No trades yet'}
-          icon={Trophy} iconColor="#F59E0B" iconBg="rgba(245,158,11,0.12)"
-        />
-      </div>
+      {/* ── Stat row: Win Rate · Total Trades · Biggest Win · Avg Win · Avg Loss · This Month ── */}
+      <DashboardStatRow stats={stats} monthStats={monthStats} onShareMonth={() => setShareMonthOpen(true)} />
 
       {/* ── Row 3: Trade Score + Trading Activity — side by side ───────────── */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
 
         {/* Trade Score */}
-        <div className="glass-card p-5">
+        <div className="stat-tile p-5 md:p-6">
           <div className="flex items-start justify-between mb-2">
             <div>
-              <h2 className="font-bold" style={{ color: 'var(--text-primary)' }}>Trade Score</h2>
+              <h2 className="font-bold text-lg" style={{ color: 'var(--text-primary)' }}>Trade Score</h2>
               <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Your overall trading performance</p>
             </div>
             <div className="text-right">
@@ -452,10 +254,10 @@ export default function Dashboard() {
         </div>
 
         {/* Trading Activity */}
-        <div className="glass-card p-5">
+        <div className="stat-tile p-5 md:p-6">
           <div className="flex items-start justify-between mb-4">
             <div>
-              <h2 className="font-bold" style={{ color: 'var(--text-primary)' }}>Trading Activity</h2>
+              <h2 className="font-bold text-lg" style={{ color: 'var(--text-primary)' }}>Trading Activity</h2>
               <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
                 {yearTradeCount} trades in {heatmapYear}
               </p>
@@ -688,6 +490,11 @@ export default function Dashboard() {
       <div className="mt-4">
         <SymbolPerformanceCard bySymbol={symbolBreakdown} />
       </div>
+
+      <MonthShareModal
+        open={shareMonthOpen} onClose={() => setShareMonthOpen(false)}
+        trades={closedTrades} monthKey={new Date().toISOString().slice(0, 7)} userName={name}
+      />
 
       {/* Floating help */}
       <button className="fixed bottom-6 right-6 w-10 h-10 rounded-full flex items-center justify-center text-white text-lg font-bold shadow-2xl z-50"
