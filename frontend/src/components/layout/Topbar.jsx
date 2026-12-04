@@ -10,6 +10,7 @@ import { RULE_META, SEVERITY_COLOR, timeAgo } from '../../lib/alertMeta'
 import CommandPalette from './CommandPalette'
 import QuickActionsMenu from './QuickActionsMenu'
 import DropdownPortal from './DropdownPortal'
+import StableClock from './StableClock'
 
 // Route → page title shown on the left of the topbar. Falls back to a
 // prettified version of the last path segment for anything not listed here.
@@ -243,10 +244,10 @@ export default function Topbar({ onSync, syncing, onMobileMenuClick }) {
         </div>
 
         {/* Live clock */}
-        <div className="hidden md:flex items-center gap-1.5 px-3 py-2 rounded-full text-xs font-medium tabular-nums"
+        <div className="hidden md:flex items-center gap-1.5 px-3 py-2 rounded-full text-xs font-medium tabular-nums flex-shrink-0"
              style={{ background: 'var(--bg-hover, rgba(255,255,255,0.04))', border: '1px solid var(--border-subtle)', color: 'var(--text-secondary)' }}>
           <Clock size={13} style={{ color: 'var(--text-muted)' }} />
-          {timeLabel}
+          <StableClock text={timeLabel} />
         </div>
 
         {/* Notifications */}
