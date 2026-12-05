@@ -9,6 +9,6 @@
     "test": "node --test ingest.test.mjs"
   },
   "dependencies": {
-    "dukascopy-node": "^1.51.1"
+    "dukascopy-node": "^1.52.0"
   }
 }
