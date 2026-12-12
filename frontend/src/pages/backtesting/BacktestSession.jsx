@@ -8,6 +8,7 @@ import {
 } from 'lucide-react'
 import PageWrapper from '../../components/layout/PageWrapper'
 import PairIcon from '../../components/ui/PairIcon'
+import BacktestAIPanel from '../../components/backtest/BacktestAIPanel'
 import * as api from '../../lib/backtest/api'
 import { computeStats, fmtUsd, fmtFactor, fmtDuration } from '../../lib/backtest/stats'
 import { getSpec, priceDigits } from '../../lib/backtest/specs'
@@ -159,6 +160,13 @@ export default function BacktestSession() {
   const spec = useMemo(() => getSpec(session?.symbol || ''), [session?.symbol])
   const digits = priceDigits(spec, trades[0]?.entry)
   const hasProgress = !!session?.cursor_time
+  // how far through its date range the replay has got (a completed session counts as fully replayed)
+  const replayProgress = useMemo(() => {
+    if (!session) return 0
+    if (session.status === 'completed') return 1
+    const a = new Date(session.start_at).getTime() / 1000, b = new Date(session.end_at).getTime() / 1000, c = Number(session.cursor_time)
+    return c && b > a ? Math.max(0, Math.min(1, (c - a) / (b - a))) : 0
+  }, [session])
 
   const reset = async () => {
     if (!window.confirm('Reset this session? All its trades and your replay position are cleared. Chart drawings are kept.')) return
@@ -433,6 +441,9 @@ export default function BacktestSession() {
           </div>
           {session.description && <p className="mt-4 text-[12.5px]" style={{ color: 'var(--text-secondary)' }}>{session.description}</p>}
         </Card>
+
+        {/* AI analysis — below the session settings */}
+        <BacktestAIPanel session={session} spec={spec} trades={trades} replayProgress={replayProgress} openCount={session.state?.positions?.length || 0} />
       </div>
     </PageWrapper>
   )
