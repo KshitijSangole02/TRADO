@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronUp, ChevronDown, X } from 'lucide-react'
+import { ChevronUp, ChevronDown, X, Briefcase } from 'lucide-react'
 import { fmtUsd } from '../../lib/backtest/stats'
 import { formatShortDateTime } from '../../hooks/useTimeFormat'
 
@@ -8,7 +8,14 @@ const REASON = { tp: 'Take profit', sl: 'Stop loss', manual: 'Manual', stopout: 
 const clr = (n) => (n > 0 ? 'var(--positive-green)' : n < 0 ? 'var(--negative-red)' : 'var(--text-primary)')
 
 function Table({ cols, rows, empty }) {
-  if (!rows.length) return <p className="px-4 py-5 text-[12.5px]" style={{ color: 'var(--text-muted)' }}>{empty}</p>
+  if (!rows.length) {
+    return (
+      <div className="h-full min-h-[96px] flex flex-col items-center justify-center gap-2 py-5" style={{ color: 'var(--text-muted)' }}>
+        <Briefcase size={22} style={{ opacity: 0.55 }} />
+        <p className="text-[12.5px]">{empty}</p>
+      </div>
+    )
+  }
   return (
     <table className="w-full text-[12px]" style={{ borderCollapse: 'collapse' }}>
       <thead>
@@ -24,23 +31,29 @@ const Td = ({ children, style }) => <td className="px-4 py-1.5 tabular-nums" sty
 const Side = ({ side }) => <span className="font-semibold" style={{ color: side === 'buy' ? '#22C55E' : '#F43F5E' }}>{side === 'buy' ? 'Buy' : 'Sell'}</span>
 
 export default function PositionsPanel({
-  positions, orders, closed, digits, pnlOf, onClose, onCloseAll, onCancelOrder, floating, fmtTime, contentHeight,
+  positions, orders, closed, digits, pnlOf, onClose, onCloseAll, onCancelOrder, fmtTime, contentHeight,
 }) {
   const when = (s) => (fmtTime ? fmtTime(s) : formatShortDateTime(s * 1000))
   const [tab, setTab] = useState('positions')
   const [open, setOpen] = useState(true)
   const hist = [...closed].reverse()
-  const tabs = [['positions', `Positions (${positions.length})`], ['orders', `Orders (${orders.length})`], ['history', `History (${closed.length})`]]
+  const tabs = [['positions', 'Open', positions.length], ['orders', 'Pending', orders.length], ['history', 'Closed', closed.length]]
 
   return (
     <div className="flex-shrink-0" style={{ background: 'var(--bg-card)', borderTop: '1px solid var(--border-subtle)' }}>
-      <div className="flex items-center gap-1 px-2 h-9">
-        {tabs.map(([k, label]) => (
-          <button key={k} onClick={() => { setTab(k); setOpen(true) }} className="px-3 h-7 rounded-md text-[12px] font-semibold transition-colors"
-                  style={{ color: tab === k && open ? 'var(--text-primary)' : 'var(--text-muted)', background: tab === k && open ? 'rgba(255,255,255,0.06)' : 'transparent' }}>{label}</button>
-        ))}
+      <div className="flex items-center gap-1 px-3 h-9">
+        {tabs.map(([k, label, count]) => {
+          const on = tab === k && open
+          return (
+            <button key={k} onClick={() => { setTab(k); setOpen(true) }} className="relative px-3 h-9 text-[12px] font-semibold transition-colors flex items-center gap-1.5"
+                    style={{ color: on ? 'var(--text-primary)' : 'var(--text-muted)' }}>
+              {label}
+              {count > 0 && <span className="min-w-[16px] h-4 px-1 rounded-full text-[9.5px] font-bold flex items-center justify-center tabular-nums" style={{ background: on ? 'var(--accent-purple)' : 'rgba(255,255,255,0.1)', color: '#fff' }}>{count}</span>}
+              {on && <span className="absolute left-2 right-2 bottom-0 h-[2px] rounded-full" style={{ background: 'var(--accent-purple)' }} />}
+            </button>
+          )
+        })}
         <div className="flex-1" />
-        <span className="text-[12px] mr-2" style={{ color: 'var(--text-muted)' }}>Floating P&L <b className="tabular-nums" style={{ color: clr(floating) }}>{fmtUsd(floating, { sign: true })}</b></span>
         {positions.length > 1 && tab === 'positions' && (
           <button onClick={onCloseAll} className="px-2.5 h-7 rounded-md text-[11.5px] font-semibold hover:bg-white/5" style={{ color: 'var(--negative-red)', border: '1px solid var(--border-subtle)' }}>Close all</button>
         )}
@@ -48,9 +61,9 @@ export default function PositionsPanel({
       </div>
 
       {open && (
-        <div className="overflow-auto" style={{ ...(contentHeight != null ? { height: contentHeight } : { maxHeight: 170 }), borderTop: '1px solid var(--border-subtle)' }}>
+        <div className="overflow-auto" style={{ ...(contentHeight != null ? { height: contentHeight } : { maxHeight: 170, minHeight: 96 }), borderTop: '1px solid var(--border-subtle)' }}>
           {tab === 'positions' && (
-            <Table cols={['Side', 'Lots', 'Entry', 'SL', 'TP', 'Opened', 'P&L', '']} empty="No open positions."
+            <Table cols={['Side', 'Lots', 'Entry', 'SL', 'TP', 'Opened', 'P&L', '']} empty="No open positions"
               rows={positions.map(p => {
                 const pnl = pnlOf(p)
                 return (
@@ -66,7 +79,7 @@ export default function PositionsPanel({
               })} />
           )}
           {tab === 'orders' && (
-            <Table cols={['Type', 'Lots', 'Price', 'SL', 'TP', 'Placed', '']} empty="No pending orders."
+            <Table cols={['Type', 'Lots', 'Price', 'SL', 'TP', 'Placed', '']} empty="No pending orders"
               rows={orders.map(o => (
                 <tr key={o.id}>
                   <Td><Side side={o.side} /> <span style={{ color: 'var(--text-muted)' }}>{o.type}</span></Td><Td>{o.lots}</Td><Td>{fp(o.price, digits)}</Td>
@@ -76,7 +89,7 @@ export default function PositionsPanel({
               ))} />
           )}
           {tab === 'history' && (
-            <Table cols={['Side', 'Lots', 'Entry', 'Exit', 'Closed by', 'Opened', 'Closed', 'P&L']} empty="No closed trades yet."
+            <Table cols={['Side', 'Lots', 'Entry', 'Exit', 'Closed by', 'Opened', 'Closed', 'P&L']} empty="No closed trades yet"
               rows={hist.map(t => (
                 <tr key={t.id}>
                   <Td><Side side={t.side} /></Td><Td>{t.lots}</Td><Td>{fp(t.entry, digits)}</Td><Td>{fp(t.exit, digits)}</Td>
