@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Sparkles, RefreshCw, Loader2, TrendingUp, TrendingDown, Minus, WifiOff, Target, ShieldCheck, Lightbulb, ChevronDown } from 'lucide-react'
+import { Sparkles, RefreshCw, Loader2, TrendingUp, TrendingDown, Minus, WifiOff, Target, ShieldCheck, Lightbulb } from 'lucide-react'
 import { api } from '../../lib/api'
 import { analyseSession, factsForAI, gradeColor, MIN_FOR_SCORE } from '../../lib/backtest/aiAnalysis'
 import { fmtFactor } from '../../lib/backtest/stats'
 
-const AUTO_DEBOUNCE_MS = 3000       // wait for the user to stop trading for a moment
-const AUTO_MIN_GAP_MS = 30000       // never auto-call more than once every 30 s (manual refresh ignores this)
+const cacheKey = (id) => `trado_bt_ai_${id}`
+const readCache = (id, signature) => {
+  try { const c = JSON.parse(sessionStorage.getItem(cacheKey(id)) || 'null'); return c && c.signature === signature ? c : null } catch { return null }
+}
+const writeCache = (id, entry) => { try { sessionStorage.setItem(cacheKey(id), JSON.stringify(entry)) } catch { /* private mode */ } }
 
 const SEV = {
   high:     { color: '#F97316', label: 'HIGH' },
@@ -85,9 +88,10 @@ function Bullets({ icon: Icon, color, title, items }) {
 }
 
 /**
- * AI Analysis for a backtesting session — sits under the session stats in the right-hand panel.
+ * AI Analysis for a backtesting session — sits below "Session settings" on the session overview page.
  * Everything numeric is computed deterministically (lib/backtest/aiAnalysis.js); Gemini only writes
- * the coaching text around those facts, and the panel still works (scores, progress, notes) without it.
+ * the coaching text around those facts, and the card still works (scores, progress, notes) without it.
+ * A successful AI reply is kept for the browser tab, so revisiting the page doesn't spend another AI call.
  */
 export default function BacktestAIPanel({ session, spec, trades, replayProgress, openCount }) {
   const analysis = useMemo(
@@ -95,12 +99,9 @@ export default function BacktestAIPanel({ session, spec, trades, replayProgress,
     [trades, session?.start_balance, spec, replayProgress, openCount])
   const { n, score, flags, timeline, trend, form, progress, discipline, sample } = analysis
 
-  // signature of what the AI text was written for — changes when a trade is added, removed (rewind) or edited
   const signature = useMemo(() => trades.map(t => `${t.id}:${t.pnl}`).join('|'), [trades])
-  const [ai, setAi] = useState(null)                 // { data, signature } | null
+  const [ai, setAi] = useState(() => (session?.id ? readCache(session.id, signature) : null))   // { data, signature }
   const [loading, setLoading] = useState(false)
-  const [open, setOpen] = useState({ progress: true, notes: true })
-  const lastCall = useRef(0)
   const inflight = useRef(0)
   const latest = useRef({})
   latest.current = { analysis, session, signature }
@@ -109,12 +110,14 @@ export default function BacktestAIPanel({ session, spec, trades, replayProgress,
     const { analysis: a, session: s, signature: sig } = latest.current
     if (a.n < MIN_FOR_SCORE) return
     const ticket = ++inflight.current
-    lastCall.current = Date.now()
     setLoading(true)
     try {
       const facts = factsForAI(a, { symbol: s?.symbol, strategy: s?.strategy, sessionName: s?.name })
       const data = await api.post('/ai/backtest-analysis', { facts })
-      if (ticket === inflight.current) setAi({ data, signature: sig })
+      if (ticket !== inflight.current) return
+      const entry = { data, signature: sig }
+      setAi(entry)
+      if (data?.aiAvailable && s?.id) writeCache(s.id, entry)
     } catch (e) {
       if (ticket === inflight.current) setAi({ data: { aiAvailable: false, message: e.message || 'Could not reach the AI service.' }, signature: sig })
     } finally {
@@ -122,129 +125,125 @@ export default function BacktestAIPanel({ session, spec, trades, replayProgress,
     }
   }, [])
 
-  // refresh the AI text when the trades change — debounced, and at most once per AUTO_MIN_GAP_MS
+  // write the AI text once when the page opens (or when the trades change), unless a cached copy matches
   useEffect(() => {
     if (n < MIN_FOR_SCORE || ai?.signature === signature) return
-    const wait = Math.max(AUTO_DEBOUNCE_MS, AUTO_MIN_GAP_MS - (Date.now() - lastCall.current))
-    const t = setTimeout(run, ai ? wait : AUTO_DEBOUNCE_MS)
+    const cached = session?.id ? readCache(session.id, signature) : null
+    if (cached) { setAi(cached); return }
+    const t = setTimeout(run, 400)
     return () => clearTimeout(t)
-  }, [n, signature, ai, run])
+  }, [n, signature, ai, run, session?.id])
 
   const data = ai?.data
-  const stale = !!ai && ai.signature !== signature
   const ok = data?.aiAvailable
-  const toggle = (k) => setOpen(o => ({ ...o, [k]: !o[k] }))
   const TrendIcon = trend?.direction === 'improving' ? TrendingUp : trend?.direction === 'declining' ? TrendingDown : Minus
-  const trendColor = trend?.direction === 'improving' ? '#22C55E' : trend?.direction === 'declining' ? '#F43F5E' : 'var(--text-muted)'
+  const trendColor = trend?.direction === 'improving' ? '#22C55E' : trend?.direction === 'declining' ? '#F43F5E' : '#A78BFA'
 
   return (
-    <div data-ai-analysis className="px-4 pt-3.5 pb-4" style={{ borderTop: '1px solid var(--border-subtle)' }}>
-      {/* header */}
-      <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center gap-2">
-          <span className="w-6 h-6 rounded-lg flex items-center justify-center" style={{ background: 'rgba(139,92,246,0.16)' }}>
-            <Sparkles size={13} style={{ color: 'var(--accent-purple-light)' }} />
-          </span>
-          <span className="text-[13px] font-semibold" style={{ color: 'var(--text-primary)' }}>AI Analysis</span>
+    <section className="rounded-2xl p-5 min-w-0" style={{ background: '#0F0F12', border: '1px solid var(--border-subtle)' }}>
+      <header className="flex items-start justify-between gap-3 mb-4">
+        <div>
+          <h2 className="flex items-center gap-2 text-[12px] font-bold tracking-wider uppercase" style={{ color: 'var(--text-primary)' }}>
+            <Sparkles size={14} style={{ color: 'var(--accent-purple-light)' }} />AI analysis
+          </h2>
+          <p className="text-[11px] mt-1.5" style={{ color: 'var(--text-muted)' }}>How this backtest is going — scored from your closed trades, explained by AI.</p>
         </div>
-        <div className="flex items-center gap-1.5">
-          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded" style={{ color: sample.color, background: `${sample.color}1F` }}>{n} trade{n === 1 ? '' : 's'}</span>
+        <div className="flex items-center gap-2">
+          <span className="text-[10.5px] font-semibold px-2 py-1 rounded-md" style={{ color: sample.color, background: `${sample.color}1F` }}>{n} trade{n === 1 ? '' : 's'} · {sample.label}</span>
           <button type="button" title="Refresh AI analysis" onClick={run} disabled={n < MIN_FOR_SCORE || loading}
-                  className="w-6 h-6 flex items-center justify-center rounded-md hover:bg-white/10 disabled:opacity-35" style={{ color: 'var(--text-muted)' }}>
+                  className="h-7 w-7 flex items-center justify-center rounded-md hover:bg-white/10 disabled:opacity-35" style={{ color: 'var(--text-muted)', border: '1px solid var(--border-subtle)' }}>
             {loading ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
           </button>
         </div>
-      </div>
+      </header>
 
-      {/* not enough trades yet */}
       {!score && (
-        <div className="rounded-xl p-3.5" style={{ background: 'rgba(139,92,246,0.07)', border: '1px solid rgba(139,92,246,0.2)' }}>
-          <p className="text-[12.5px] font-semibold mb-1" style={{ color: 'var(--text-primary)' }}>Close {MIN_FOR_SCORE} trades to unlock your analysis</p>
-          <p className="text-[11.5px] leading-relaxed mb-2.5" style={{ color: 'var(--text-muted)' }}>
+        <div className="rounded-xl p-5 max-w-xl" style={{ background: 'rgba(139,92,246,0.07)', border: '1px solid rgba(139,92,246,0.2)' }}>
+          <p className="text-[13.5px] font-semibold mb-1" style={{ color: 'var(--text-primary)' }}>Close {MIN_FOR_SCORE} trades to unlock your analysis</p>
+          <p className="text-[12px] leading-relaxed mb-3" style={{ color: 'var(--text-muted)' }}>
             Your score, progress and AI coaching appear once there are enough closed trades to say something honest about them.
           </p>
           <Bar pct={(n / MIN_FOR_SCORE) * 100} />
-          <p className="text-[10.5px] mt-1.5 tabular-nums" style={{ color: 'var(--text-muted)' }}>{n} / {MIN_FOR_SCORE} closed trades</p>
+          <p className="text-[11px] mt-1.5 tabular-nums" style={{ color: 'var(--text-muted)' }}>{n} / {MIN_FOR_SCORE} closed trades</p>
         </div>
       )}
 
-      {score && (<>
-        {/* score */}
-        <div className="flex items-center gap-3.5">
-          <Ring value={score.total} grade={score.grade} />
-          <div className="flex-1 min-w-0 space-y-2">
-            {PARTS.map(([k, label]) => (
-              <div key={k}>
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>{label}</span>
-                  <span className="text-[10.5px] font-semibold tabular-nums" style={{ color: 'var(--text-secondary)' }}>{Math.round(score.parts[k])}/25</span>
-                </div>
-                <Bar pct={(score.parts[k] / 25) * 100} color={gradeColor(score.parts[k] >= 20 ? 'A' : score.parts[k] >= 15 ? 'B' : score.parts[k] >= 10 ? 'C' : 'F')} />
+      {score && (
+        <div className="grid xl:grid-cols-3 gap-4">
+          {/* score + progress */}
+          <div className="rounded-xl p-4 min-w-0" style={{ background: 'rgba(255,255,255,0.025)', border: '1px solid rgba(255,255,255,0.04)' }}>
+            <div className="flex items-center gap-4">
+              <Ring value={score.total} grade={score.grade} size={88} />
+              <div className="flex-1 min-w-0 space-y-2.5">
+                {PARTS.map(([k, label]) => (
+                  <div key={k}>
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{label}</span>
+                      <span className="text-[11px] font-semibold tabular-nums" style={{ color: 'var(--text-secondary)' }}>{Math.round(score.parts[k])}/25</span>
+                    </div>
+                    <Bar pct={(score.parts[k] / 25) * 100} color={gradeColor(score.parts[k] >= 20 ? 'A' : score.parts[k] >= 15 ? 'B' : score.parts[k] >= 10 ? 'C' : 'F')} />
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-        </div>
-        {n < 10 && <p className="text-[10.5px] mt-2.5" style={{ color: '#F59E0B' }}>Early read — based on only {n} trades, so treat the score as tentative.</p>}
-
-        {/* AI coach */}
-        <div className="mt-4 rounded-xl p-3.5" style={{ background: 'var(--bg-primary)', border: '1px solid var(--border-subtle)' }}>
-          <Sub right={stale && !loading ? <span className="text-[10px]" style={{ color: '#F59E0B' }}>Updating…</span> : null}>AI coach</Sub>
-          {!ai && (
-            <div className="flex items-center gap-2 text-[12px]" style={{ color: 'var(--text-muted)' }}><Loader2 size={13} className="animate-spin" /> Reading your trades…</div>
-          )}
-          {ai && !ok && (
-            <div className="flex items-start gap-2 text-[11.5px] leading-relaxed" style={{ color: '#F59E0B' }}>
-              <WifiOff size={13} className="flex-shrink-0 mt-0.5" />
-              <span>AI coaching is unavailable right now — your score, progress and notes below are still calculated from your trades.{data?.message ? <span style={{ color: 'var(--text-muted)' }}> ({data.message})</span> : null}</span>
             </div>
-          )}
-          {ok && (<>
-            {data.headline && <p className="text-[13.5px] font-bold leading-snug mb-1.5" style={{ color: 'var(--text-primary)' }}>{data.headline}</p>}
-            {data.summary && <p className="text-[12px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>{data.summary}</p>}
-            <Bullets icon={ShieldCheck} color="#22C55E" title="Working well" items={data.strengths} />
-            <Bullets icon={Target} color="#F97316" title="To improve" items={data.improvements} />
-            <Bullets icon={Lightbulb} color="#A78BFA" title="Next steps" items={data.nextSteps} />
-          </>)}
-        </div>
+            {n < 10 && <p className="text-[11px] mt-3" style={{ color: '#F59E0B' }}>Early read — only {n} trades so far, so treat the score as tentative.</p>}
 
-        {/* progress */}
-        <button type="button" onClick={() => toggle('progress')} className="w-full flex items-center justify-between mt-4 mb-2">
-          <span className="text-[10px] font-bold tracking-wider uppercase" style={{ color: 'var(--text-muted)' }}>Progress</span>
-          <ChevronDown size={13} style={{ color: 'var(--text-muted)', transform: open.progress ? 'none' : 'rotate(-90deg)', transition: 'transform .15s' }} />
-        </button>
-        {open.progress && (
-          <div className="space-y-3.5">
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Session replayed</span>
-                <span className="text-[11px] font-semibold tabular-nums" style={{ color: 'var(--text-secondary)' }}>{Math.round(progress.replay * 100)}%</span>
-              </div>
-              <Bar pct={progress.replay * 100} />
-            </div>
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Toward a meaningful sample</span>
-                <span className="text-[11px] font-semibold tabular-nums" style={{ color: 'var(--text-secondary)' }}>{Math.min(n, progress.milestone)} / {progress.milestone} trades</span>
-              </div>
-              <Bar pct={progress.toMilestone * 100} color={progress.toMilestone >= 1 ? '#22C55E' : 'var(--gradient-primary)'} />
-            </div>
-
-            {timeline.length >= 2 && (
+            <div className="mt-5 space-y-3.5">
+              <Sub>Progress</Sub>
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Score after each trade</span>
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>Session replayed</span>
+                  <span className="text-[11.5px] font-semibold tabular-nums" style={{ color: 'var(--text-secondary)' }}>{Math.round(progress.replay * 100)}%</span>
+                </div>
+                <Bar pct={progress.replay * 100} />
+              </div>
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>Toward a meaningful sample</span>
+                  <span className="text-[11.5px] font-semibold tabular-nums" style={{ color: 'var(--text-secondary)' }}>{Math.min(n, progress.milestone)} / {progress.milestone} trades</span>
+                </div>
+                <Bar pct={progress.toMilestone * 100} color={progress.toMilestone >= 1 ? '#22C55E' : 'var(--gradient-primary)'} />
+              </div>
+            </div>
+          </div>
+
+          {/* AI coach */}
+          <div className="rounded-xl p-4 min-w-0" style={{ background: 'var(--bg-primary)', border: '1px solid var(--border-subtle)' }}>
+            <Sub>AI coach</Sub>
+            {!ai && <div className="flex items-center gap-2 text-[12.5px]" style={{ color: 'var(--text-muted)' }}><Loader2 size={14} className="animate-spin" /> Reading your trades…</div>}
+            {ai && !ok && (
+              <div className="flex items-start gap-2 text-[12px] leading-relaxed" style={{ color: '#F59E0B' }}>
+                <WifiOff size={14} className="flex-shrink-0 mt-0.5" />
+                <span>AI coaching is unavailable right now — the score, progress and notes are still calculated from your trades.{data?.message ? <span style={{ color: 'var(--text-muted)' }}> ({data.message})</span> : null}</span>
+              </div>
+            )}
+            {ok && (<>
+              {data.headline && <p className="text-[15px] font-bold leading-snug mb-1.5" style={{ color: 'var(--text-primary)' }}>{data.headline}</p>}
+              {data.summary && <p className="text-[12.5px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>{data.summary}</p>}
+              <Bullets icon={ShieldCheck} color="#22C55E" title="Working well" items={data.strengths} />
+              <Bullets icon={Target} color="#F97316" title="To improve" items={data.improvements} />
+              <Bullets icon={Lightbulb} color="#A78BFA" title="Next steps" items={data.nextSteps} />
+            </>)}
+          </div>
+
+          {/* trend + discipline + notes */}
+          <div className="rounded-xl p-4 min-w-0" style={{ background: 'rgba(255,255,255,0.025)', border: '1px solid rgba(255,255,255,0.04)' }}>
+            {timeline.length >= 2 && (
+              <div className="mb-4">
+                <div className="flex items-center justify-between mb-1.5">
+                  <Sub>Score after each trade</Sub>
                   {trend && (
-                    <span className="flex items-center gap-1 text-[10.5px] font-bold uppercase tracking-wide" style={{ color: trendColor }}>
+                    <span className="flex items-center gap-1 text-[10.5px] font-bold uppercase tracking-wide mb-2" style={{ color: trendColor }}>
                       <TrendIcon size={12} />{trend.direction}{trend.scoreChange ? ` (${trend.scoreChange > 0 ? '+' : ''}${trend.scoreChange})` : ''}
                     </span>
                   )}
                 </div>
-                <Spark points={timeline.map(p => p.score)} color={trend ? (trend.direction === 'improving' ? '#22C55E' : trend.direction === 'declining' ? '#F43F5E' : '#A78BFA') : undefined} />
+                <Spark points={timeline.map(p => p.score)} color={trend ? trendColor : undefined} height={56} />
               </div>
             )}
 
             {trend && (
-              <div className="grid grid-cols-3 gap-x-2 gap-y-1 text-[11px] tabular-nums">
+              <div className="grid grid-cols-3 gap-x-2 gap-y-1 text-[11.5px] tabular-nums mb-4">
                 <span />
                 <span className="text-right font-semibold" style={{ color: 'var(--text-muted)' }}>First {trend.firstHalf.trades}</span>
                 <span className="text-right font-semibold" style={{ color: 'var(--text-muted)' }}>Latest {trend.latestHalf.trades}</span>
@@ -259,8 +258,8 @@ export default function BacktestAIPanel({ session, spec, trades, replayProgress,
             )}
 
             {form.length > 0 && (
-              <div>
-                <span className="text-[11px] block mb-1.5" style={{ color: 'var(--text-muted)' }}>Last {form.length} trades</span>
+              <div className="mb-4">
+                <Sub>Last {form.length} trades</Sub>
                 <div className="flex gap-1">
                   {form.map((r, i) => (
                     <span key={i} className="flex-1 h-5 rounded flex items-center justify-center text-[9.5px] font-bold"
@@ -270,48 +269,43 @@ export default function BacktestAIPanel({ session, spec, trades, replayProgress,
               </div>
             )}
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-3 gap-2 mb-4">
               {[
                 ['Stop loss used', `${discipline.slUsePct.toFixed(0)}%`],
                 ['Planned R:R', discipline.plannedRR != null ? `1 : ${discipline.plannedRR.toFixed(2)}` : '—'],
                 ['Avg R', discipline.avgR != null ? `${discipline.avgR >= 0 ? '+' : ''}${discipline.avgR.toFixed(2)}R` : '—'],
               ].map(([k, v]) => (
                 <div key={k} className="rounded-lg px-2 py-2 text-center" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.05)' }}>
-                  <p className="text-[12.5px] font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{v}</p>
+                  <p className="text-[13px] font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{v}</p>
                   <p className="text-[9.5px] mt-0.5" style={{ color: 'var(--text-muted)' }}>{k}</p>
                 </div>
               ))}
             </div>
-          </div>
-        )}
 
-        {/* deterministic notes */}
-        {flags.length > 0 && (<>
-          <button type="button" onClick={() => toggle('notes')} className="w-full flex items-center justify-between mt-4 mb-2">
-            <span className="text-[10px] font-bold tracking-wider uppercase" style={{ color: 'var(--text-muted)' }}>What the numbers show</span>
-            <ChevronDown size={13} style={{ color: 'var(--text-muted)', transform: open.notes ? 'none' : 'rotate(-90deg)', transition: 'transform .15s' }} />
-          </button>
-          {open.notes && (
-            <div className="space-y-2">
-              {flags.map(f => {
-                const s = SEV[f.severity] || SEV.info
-                return (
-                  <div key={f.id} className="rounded-lg px-3 py-2.5" style={{ background: `${s.color}0D`, border: `1px solid ${s.color}30` }}>
-                    <div className="flex items-center gap-2 mb-0.5">
-                      <span className="text-[9px] font-bold tracking-wider px-1.5 py-0.5 rounded" style={{ color: s.color, background: `${s.color}22` }}>{s.label}</span>
-                      <span className="text-[12px] font-semibold" style={{ color: 'var(--text-primary)' }}>{f.title}</span>
+            {flags.length > 0 && (<>
+              <Sub>What the numbers show</Sub>
+              <div className="space-y-2">
+                {flags.map(f => {
+                  const sv = SEV[f.severity] || SEV.info
+                  return (
+                    <div key={f.id} className="rounded-lg px-3 py-2.5" style={{ background: `${sv.color}0D`, border: `1px solid ${sv.color}30` }}>
+                      <div className="flex items-center gap-2 mb-0.5">
+                        <span className="text-[9px] font-bold tracking-wider px-1.5 py-0.5 rounded" style={{ color: sv.color, background: `${sv.color}22` }}>{sv.label}</span>
+                        <span className="text-[12px] font-semibold" style={{ color: 'var(--text-primary)' }}>{f.title}</span>
+                      </div>
+                      <p className="text-[11.5px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>{f.text}</p>
                     </div>
-                    <p className="text-[11.5px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>{f.text}</p>
-                  </div>
-                )
-              })}
-            </div>
-          )}
-        </>)}
-        <p className="text-[10px] leading-snug mt-3" style={{ color: 'var(--text-muted)' }}>
-          Scores and flags are calculated from your closed trades; AI only explains them. Backtest results are not a prediction of live performance.
-        </p>
-      </>)}
-    </div>
+                  )
+                })}
+              </div>
+            </>)}
+          </div>
+        </div>
+      )}
+
+      {score && <p className="text-[10.5px] leading-snug mt-4" style={{ color: 'var(--text-muted)' }}>
+        Scores and flags are calculated from your closed trades; AI only explains them. Backtest results are not a prediction of live performance.
+      </p>}
+    </section>
   )
 }

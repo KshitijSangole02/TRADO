@@ -60,7 +60,7 @@ const Label = ({ children, right }) => (
 
 const OrderPanel = forwardRef(function OrderPanel({
   symbol, spec, digits, quote, ready, ticket, onTicket, suggest, projectTicketPnl, ticketMargin,
-  onConfirm, stats, account, openCount, children,
+  onConfirm, stats, account, openCount,
 }, ref) {
   const [advanced, setAdvanced] = useState(true)
   // remembered between tickets, so confirming / cancelling doesn't reset the panel
@@ -69,7 +69,7 @@ const OrderPanel = forwardRef(function OrderPanel({
   const [draft, setDraft] = useState({ tp: null, sl: null })   // TP / SL typed before a ticket exists — used when SELL / BUY is pressed
   const sell = ticket?.side === 'sell', buy = ticket?.side === 'buy'
   const validLots = Number.isFinite(lots) && lots > 0
-  const topRef = useRef(null), statsRef = useRef(null), aiRef = useRef(null), scrollRef = useRef(null)
+  const topRef = useRef(null), statsRef = useRef(null), scrollRef = useRef(null)
 
   const patch = (p) => onTicket({ ...ticket, ...p })
 
@@ -108,7 +108,7 @@ const OrderPanel = forwardRef(function OrderPanel({
     },
     getLots: () => (validLots ? lots : null),
     scrollTo(section) {
-      const el = { trade: topRef, stats: statsRef, ai: aiRef }[section]?.current
+      const el = { trade: topRef, stats: statsRef }[section]?.current
       const box = scrollRef.current
       if (el && box) box.scrollTo({ top: section === 'trade' ? 0 : el.offsetTop - 4, behavior: 'smooth' })
     },
@@ -263,9 +263,6 @@ const OrderPanel = forwardRef(function OrderPanel({
           </div>
         ))}
       </div>
-
-      {/* AI analysis sits under the session stats */}
-      <div ref={aiRef}>{children}</div>
     </div>
   )
 })

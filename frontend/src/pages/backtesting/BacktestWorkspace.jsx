@@ -4,7 +4,7 @@ import toast from 'react-hot-toast'
 import {
   ArrowLeft, Undo2, Redo2, Camera, Maximize2, Minimize2, Settings, Activity, RotateCcw, AlertTriangle,
   Copy, ClipboardPaste, BellPlus, TrendingUp, TrendingDown, PlusSquare, Table, ListTree, Lock, Unlock, Trash2, Layers, Crosshair,
-  Pause, CheckCircle2, ChevronDown, Sparkles, ArrowLeftRight, BarChart3, History,
+  Pause, CheckCircle2, ChevronDown, ArrowLeftRight, BarChart3, History,
 } from 'lucide-react'
 import PageWrapper from '../../components/layout/PageWrapper'
 import PairIcon from '../../components/ui/PairIcon'
@@ -18,7 +18,6 @@ import LayoutMenu from '../../components/backtest/LayoutMenu'
 import OrderPanel from '../../components/backtest/OrderPanel'
 import PositionsPanel from '../../components/backtest/PositionsPanel'
 import AccountBar from '../../components/backtest/AccountBar'
-import BacktestAIPanel from '../../components/backtest/BacktestAIPanel'
 import Popover from '../../components/backtest/Popover'
 import ReplayBar from '../../components/backtest/ReplayBar'
 import TimeframeMenu from '../../components/backtest/TimeframeMenu'
@@ -1125,14 +1124,12 @@ export default function BacktestWorkspace() {
             <OrderPanel ref={orderRef} symbol={session?.symbol || ''} spec={spec} digits={digits} quote={quote} ready={!!candle && phase === 'ready'}
                         ticket={ticket} onTicket={setTicket} suggest={suggest} projectTicketPnl={trading.projectTicketPnl}
                         ticketMargin={(t) => marginUsd(spec, t.lots, t.entry || candle?.close || 0, session?.leverage || 100)}
-                        onConfirm={confirmTicket} stats={stats} account={acct} openCount={engine?.positions?.length || 0}>
-              <BacktestAIPanel session={session} spec={spec} trades={engine?.closed || []} replayProgress={prog} openCount={engine?.positions?.length || 0} />
-            </OrderPanel>
+                        onConfirm={confirmTicket} stats={stats} account={acct} openCount={engine?.positions?.length || 0} />
           </div>
 
           {/* icon rail — jump to a section of the side panel */}
           <div className="hidden md:flex flex-col items-center gap-1 py-2 flex-shrink-0 w-10" style={{ background: 'var(--bg-card)', borderLeft: '1px solid var(--border-subtle)' }}>
-            {[['trade', ArrowLeftRight, 'Trade'], ['stats', BarChart3, 'Session stats'], ['ai', Sparkles, 'AI Analysis']].map(([k, Icon, label]) => (
+            {[['trade', ArrowLeftRight, 'Trade'], ['stats', BarChart3, 'Session stats']].map(([k, Icon, label]) => (
               <button key={k} type="button" title={label} onClick={() => openRail(k)}
                       className="w-8 h-8 rounded-md flex items-center justify-center transition-colors hover:bg-white/10"
                       style={{ color: layout.orderOpen && rail === k ? 'var(--accent-purple-light)' : 'var(--text-muted)', background: layout.orderOpen && rail === k ? 'rgba(139,92,246,0.15)' : undefined }}>
