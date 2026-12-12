@@ -1261,4 +1261,62 @@ Respond ONLY with valid JSON (no markdown fences, no preamble), matching this ex
   res.json({ aiAvailable: true, ...empty, ...parsed })
 })
 
+// ═══════════════════════════════════════════════════════════════════════
+// Backtesting — AI session analysis
+// The frontend (lib/backtest/aiAnalysis.js) computes every number, score and
+// flag deterministically from the session's closed trades. Gemini is only
+// handed that finished fact sheet and asked to put it into words — it never
+// calculates, re-scores or invents anything.
+// ═══════════════════════════════════════════════════════════════════════
+
+// ── POST /api/ai/backtest-analysis ──
+router.post('/backtest-analysis', AI_LIMITER, async (req, res) => {
+  const { facts = null } = req.body || {}
+  const empty = { headline: null, summary: null, strengths: [], improvements: [], nextSteps: [] }
+
+  if (!facts || !(facts.trades >= 3)) {
+    return res.json({ aiAvailable: false, reason: 'no_data', message: 'Close at least 3 trades in this session to get an AI analysis.', ...empty })
+  }
+
+  const prompt = `You are Trado AI, a sharp, honest trading coach reviewing ONE manual backtesting session — the trader is replaying historical candles and taking trades by hand. Everything below was already calculated deterministically from their real session trades; the numbers, the score and the flags are final. Do NOT recalculate, re-score, round differently, or add any number that isn't in the facts.
+
+HARD RULES:
+- Cite the real numbers from the facts. Never invent trades, prices, dates or statistics.
+- Sample size matters: if SAMPLE says the sample is small, say plainly that conclusions are tentative.
+- Backtest results are not live results — never promise future profit.
+- Do not repeat the flags word for word; explain what they mean for this trader and what to do.
+- Plain, direct coaching voice. No emojis, no hype, no markdown.
+
+FACT SHEET (JSON):
+${JSON.stringify(facts)}
+
+Respond ONLY with valid JSON (no markdown fences, no preamble) in exactly this shape:
+{
+  "headline": "a punchy 4-9 word verdict on this session so far",
+  "summary": "2-3 sentences on how the session is going, citing real numbers (score, win rate, profit factor or P&L, trend if present)",
+  "strengths": ["up to 3 short sentences, each about something the numbers show is working — omit entries if nothing is"],
+  "improvements": ["up to 3 short sentences, each naming a real weakness from the facts/flags and the concrete fix"],
+  "nextSteps": ["exactly 3 short imperative actions for the next stretch of this backtest, each measurable where possible, e.g. 'Put a stop loss on every trade for the next 10 trades.'"]
+}`
+
+  const result = await callGemini(prompt, { json: true, temperature: 0.6, maxOutputTokens: 1400 })
+  if (!result.ok) return res.json({ aiAvailable: false, reason: result.reason, message: result.message, ...empty })
+
+  const parsed = parseJsonLoose(result.text)
+  if (!parsed) {
+    console.error(`[Gemini JSON parse failed: backtest-analysis, finishReason=${result.finishReason}] raw:`, result.text.slice(0, 500))
+    return res.json({ aiAvailable: false, reason: 'parse_error', message: humanizeError('parse_error'), ...empty })
+  }
+
+  const list = (v, max) => (Array.isArray(v) ? v.filter(x => typeof x === 'string' && x.trim()).slice(0, max) : [])
+  res.json({
+    aiAvailable: true,
+    headline: typeof parsed.headline === 'string' ? parsed.headline : null,
+    summary: typeof parsed.summary === 'string' ? parsed.summary : null,
+    strengths: list(parsed.strengths, 3),
+    improvements: list(parsed.improvements, 3),
+    nextSteps: list(parsed.nextSteps, 3),
+  })
+})
+
 export default router

@@ -4,6 +4,7 @@ import toast from 'react-hot-toast'
 import {
   ArrowLeft, Undo2, Redo2, Camera, Maximize2, Minimize2, Settings, Activity, RotateCcw, AlertTriangle,
   Copy, ClipboardPaste, BellPlus, TrendingUp, TrendingDown, PlusSquare, Table, ListTree, Lock, Unlock, Trash2, Layers, Crosshair,
+  Pause, CheckCircle2, ChevronDown, Sparkles, ArrowLeftRight, BarChart3, History,
 } from 'lucide-react'
 import PageWrapper from '../../components/layout/PageWrapper'
 import PairIcon from '../../components/ui/PairIcon'
@@ -16,6 +17,9 @@ import IndicatorsDialog from '../../components/backtest/IndicatorsDialog'
 import LayoutMenu from '../../components/backtest/LayoutMenu'
 import OrderPanel from '../../components/backtest/OrderPanel'
 import PositionsPanel from '../../components/backtest/PositionsPanel'
+import AccountBar from '../../components/backtest/AccountBar'
+import BacktestAIPanel from '../../components/backtest/BacktestAIPanel'
+import Popover from '../../components/backtest/Popover'
 import ReplayBar from '../../components/backtest/ReplayBar'
 import TimeframeMenu from '../../components/backtest/TimeframeMenu'
 import StatusLine, { isMarketOpen } from '../../components/backtest/StatusLine'
@@ -110,6 +114,71 @@ function NameDialog({ title, placeholder, onSubmit, onClose }) {
   )
 }
 
+/** A yes / no confirmation. */
+function ConfirmDialog({ title, children, confirmLabel, busy, onConfirm, onClose }) {
+  return (
+    <div className="fixed inset-0 z-[110] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.6)' }} onPointerDown={onClose}>
+      <div className="w-full max-w-[420px] rounded-2xl p-6" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-subtle)', boxShadow: '0 30px 100px rgba(0,0,0,0.7)' }} onPointerDown={(e) => e.stopPropagation()}>
+        <h3 className="text-[17px] font-bold mb-2" style={{ color: 'var(--text-primary)' }}>{title}</h3>
+        <div className="text-[13px] leading-relaxed mb-5" style={{ color: 'var(--text-muted)' }}>{children}</div>
+        <div className="flex justify-end gap-2.5">
+          <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg text-[13px] font-semibold hover:bg-white/5" style={{ color: 'var(--text-secondary)', border: '1px solid var(--border-subtle)' }}>Cancel</button>
+          <button type="button" onClick={onConfirm} disabled={busy} className="btn-primary px-5 py-2 rounded-lg text-[13px] font-semibold text-white disabled:opacity-50">{confirmLabel}</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+const Chip = ({ children, color, bg, border, title }) => (
+  <span title={title} className="px-2 h-[22px] inline-flex items-center rounded-md text-[11px] font-semibold whitespace-nowrap flex-shrink-0"
+        style={{ color: color || 'var(--text-secondary)', background: bg || 'rgba(255,255,255,0.06)', border: border ? `1px solid ${border}` : undefined }}>{children}</span>
+)
+
+/** "Sessions" dropdown in the top bar — switch to another backtest session. */
+function SessionsMenu({ userId, currentId, onOpen, onOverview, onAll }) {
+  const [open, setOpen] = useState(false)
+  const [list, setList] = useState(null)
+  const anchor = useRef(null)
+  useEffect(() => {
+    if (!open || !userId) return
+    let off = false
+    setList(null)
+    api.listSessions(userId).then(l => !off && setList(l)).catch(() => !off && setList([]))
+    return () => { off = true }
+  }, [open, userId])
+  return (
+    <>
+      <div ref={anchor}>
+        <TopBtn title="Your backtest sessions" onClick={() => setOpen(o => !o)} active={open}>
+          <Layers size={14} /> Sessions <ChevronDown size={13} />
+        </TopBtn>
+      </div>
+      <Popover anchorRef={anchor} open={open} onClose={() => setOpen(false)} align="left" style={{ width: 300 }}>
+        <div className="py-1.5 max-h-[360px] overflow-y-auto">
+          {list === null && <p className="px-4 py-3 text-[12px]" style={{ color: 'var(--text-muted)' }}>Loading…</p>}
+          {list?.length === 0 && <p className="px-4 py-3 text-[12px]" style={{ color: 'var(--text-muted)' }}>No sessions yet.</p>}
+          {list?.map(sx => (
+            <button key={sx.id} onClick={() => { setOpen(false); if (sx.id !== currentId) onOpen(sx.id) }}
+                    className="w-full flex items-center gap-2.5 px-3.5 py-2 text-left hover:bg-white/5">
+              <PairIcon symbol={sx.symbol} size={18} />
+              <span className="flex-1 min-w-0">
+                <span className="block text-[12.5px] font-semibold truncate" style={{ color: sx.id === currentId ? 'var(--accent-purple-light)' : 'var(--text-primary)' }}>{sx.name}</span>
+                <span className="block text-[10.5px]" style={{ color: 'var(--text-muted)' }}>{sx.symbol} · {sx.status === 'completed' ? 'Completed' : 'Active'}</span>
+              </span>
+              {sx.id === currentId && <span className="text-[10px] font-semibold" style={{ color: 'var(--accent-purple-light)' }}>Open</span>}
+            </button>
+          ))}
+        </div>
+        <div className="flex" style={{ borderTop: '1px solid var(--border-subtle)' }}>
+          <button onClick={() => { setOpen(false); onOverview() }} className="flex-1 py-2.5 text-[12px] font-semibold hover:bg-white/5" style={{ color: 'var(--text-secondary)' }}>Session overview</button>
+          <button onClick={() => { setOpen(false); onAll() }} className="flex-1 py-2.5 text-[12px] font-semibold hover:bg-white/5" style={{ color: 'var(--text-secondary)', borderLeft: '1px solid var(--border-subtle)' }}>All sessions</button>
+        </div>
+      </Popover>
+    </>
+  )
+}
+
 export default function BacktestWorkspace() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -166,6 +235,12 @@ export default function BacktestWorkspace() {
   const [layouts, setLayouts] = useState([])
   const [activeLayoutId, setActiveLayoutId] = useState(null)
   const [fullscreen, setFullscreen] = useState(false)
+  const [replayOpen, setReplayOpen] = useStored('trado_bt_replay_open', true)
+  const [manualDone, setManualDone] = useState(false)       // the user pressed Complete
+  const [completeAsk, setCompleteAsk] = useState(false)
+  const [finishing, setFinishing] = useState(false)
+  const [rail, setRail] = useState('trade')
+  const doneRef = useRef(false), doneAt = useRef({ count: -1, engine: null })
   const [, bump] = useState(0)
 
   // ── refs ───────────────────────────────────────────────────────────────
@@ -231,7 +306,7 @@ export default function BacktestWorkspace() {
     cursor_time: candle ? now : null,
     state: { positions: engine?.positions || [], orders: engine?.orders || [] },
     drawings, indicators, chart_tf: tf, base_tf: baseTf,
-    status: atEnd && base ? 'completed' : 'active',
+    status: (atEnd && base) || doneRef.current ? 'completed' : 'active',
   }
 
   const flush = useCallback(async () => {
@@ -303,6 +378,7 @@ export default function BacktestWorkspace() {
         idxCache.current = new Map()
         engineRef.current = st; countRef.current = initial
         history.current = { past: [], future: [], committed: row.drawings || [] }
+        doneRef.current = row.status === 'completed'; doneAt.current = { count: initial, engine: st }; setManualDone(doneRef.current)
         setSession({ ...row, base_tf: BASE_TF }); setData({ ...d, more }); setEngine(st); setCount(initial)
         setDrawings(row.drawings || []); setIndicators(row.indicators || [])
         setTf(isValidTf(row.chart_tf) ? row.chart_tf : '15m')
@@ -321,6 +397,12 @@ export default function BacktestWorkspace() {
     api.listLayouts(user.id).then(l => !cancelled && setLayouts(l)).catch(() => {})
     return () => { cancelled = true; ctl.abort() }
   }, [id, user, attempt])
+
+  // a session marked Complete by hand becomes active again as soon as the replay moves or an order changes
+  useEffect(() => {
+    if (!doneRef.current) return
+    if (doneAt.current.count !== count || doneAt.current.engine !== engine) { doneRef.current = false; setManualDone(false) }
+  }, [count, engine])
 
   // ── timeframe index (cached) ───────────────────────────────────────────
   const idx = useMemo(() => {
@@ -846,6 +928,39 @@ export default function BacktestWorkspace() {
     : endCount > initialCount ? (count - initialCount) / (endCount - initialCount) : 0
   const toInput = (s) => { const d = new Date(s * 1000), p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}` }
 
+  /** Drag / click on the replay timeline: 0 = session start, 1 = session end. */
+  const seekFrac = (f) => { if (base && session && endSec > startSec) seekTo(Math.floor(startSec + f * (endSec - startSec))) }
+
+  /** Pause: stop the replay, save everything and go back to the session overview. */
+  const pauseSession = async () => {
+    setPlaying(false)
+    dirty.current = true
+    await flushRef.current()
+    navigate(`/backtesting/${id}`)
+  }
+  /** Complete: mark the session finished (open positions are left as they are) and show the overview. */
+  const finishSession = async () => {
+    if (finishing) return
+    setFinishing(true); setPlaying(false)
+    doneRef.current = true; doneAt.current = { count: countRef.current, engine: engineRef.current }; setManualDone(true)
+    try {
+      await api.updateSession(id, { ...latest.current, status: 'completed', time_spent_secs: (session.time_spent_secs || 0) + Math.round(spent.current) })
+      dirty.current = false
+      toast.success('Session completed')
+      navigate(`/backtesting/${id}`)
+    } catch (e) {
+      toast.error(e.message || 'Could not complete the session')
+      setFinishing(false); setCompleteAsk(false)
+    }
+  }
+  /** Right-hand icon rail: open the panel and bring one of its sections into view. */
+  const openRail = (section) => {
+    setRail(section)
+    setLayout(l => (l.orderOpen ? l : { ...l, orderOpen: true }))
+    setTimeout(() => orderRef.current?.scrollTo(section), 60)
+  }
+  const isDone = (atEnd && !!base) || manualDone
+
   if (phase === 'error') {
     return (
       <PageWrapper flush>
@@ -871,22 +986,46 @@ export default function BacktestWorkspace() {
   return (
     <PageWrapper flush>
       <div ref={rootRef} className="flex-1 min-h-0 flex flex-col" style={{ background: 'var(--bg-primary)' }}>
-        {/* ── top bar ──
-             No overflow on this row's right side and every dropdown renders through <Popover> (a portal),
-             so nothing can be clipped and no scrollbar can appear when a menu opens. */}
-        <div className="flex-shrink-0 flex items-center gap-1 px-2 h-11" style={{ background: 'var(--bg-card)', borderBottom: '1px solid var(--border-subtle)' }}>
-          <div className="flex items-center gap-1 min-w-0 flex-1 overflow-x-auto [&::-webkit-scrollbar]:hidden" style={{ scrollbarWidth: 'none' }}>
+        {/* ── session bar ── symbol · status · balance / P&L · replay · sessions · pause · complete.
+             Every dropdown renders through <Popover> (a portal), so nothing is clipped and no scrollbar can appear. */}
+        <div className="flex-shrink-0 flex items-center gap-2 px-2 h-11" style={{ background: 'var(--bg-card)', borderBottom: '1px solid var(--border-subtle)' }}>
+          <div className="flex items-center gap-2 min-w-0 flex-shrink-0">
             <TopBtn title="Back to session overview" onClick={() => navigate(`/backtesting/${id}`)}><ArrowLeft size={16} /></TopBtn>
-            {session && (
-              <div className="flex items-center gap-2 px-2 mr-1 flex-shrink-0">
-                <PairIcon symbol={session.symbol} size={20} />
-                <div className="leading-tight">
-                  <p className="text-[13px] font-semibold whitespace-nowrap" style={{ color: 'var(--text-primary)' }}>{session.symbol}</p>
-                  <p className="text-[10.5px] whitespace-nowrap max-w-[150px] truncate" style={{ color: 'var(--text-muted)' }}>{session.name}</p>
-                </div>
-              </div>
-            )}
-            <div className="w-px h-5 mx-1 flex-shrink-0" style={{ background: 'var(--border-subtle)' }} />
+            {session && (<>
+              <PairIcon symbol={session.symbol} size={20} />
+              <span className="text-[14px] font-bold whitespace-nowrap" style={{ color: 'var(--text-primary)' }} title={session.name}>{session.symbol}</span>
+              <span className="hidden sm:inline-flex"><Chip>{session.symbol} {tfLabel(tf)}</Chip></span>
+              <Chip color={isDone ? 'var(--accent-purple-light)' : '#22C55E'} bg={isDone ? 'rgba(139,92,246,0.14)' : 'rgba(34,197,94,0.12)'}>{isDone ? 'Completed' : 'Active'}</Chip>
+              <span className="hidden md:inline-flex"><Chip title="Leverage">1:{session.leverage}</Chip></span>
+            </>)}
+          </div>
+
+          <div className="flex-1 min-w-0 flex items-center justify-center gap-5">
+            <div className="hidden lg:flex items-center gap-5 text-[12.5px] whitespace-nowrap">
+              <span style={{ color: 'var(--text-muted)' }}>Balance <b className="tabular-nums ml-1" style={{ color: 'var(--text-primary)' }}>{fmtUsd(acct.balance, { sign: true })}</b></span>
+              <span style={{ color: 'var(--text-muted)' }}>P&L <b className="tabular-nums ml-1" style={{ color: clr(acct.equity - (Number(session?.start_balance) || 0)) }}>{fmtUsd(acct.equity - (Number(session?.start_balance) || 0), { sign: true })}</b></span>
+            </div>
+            <div className="flex items-center gap-1">
+              <TopBtn title="Show / hide the replay controls" onClick={() => setReplayOpen(!replayOpen)} active={replayOpen}><History size={14} /> Replay</TopBtn>
+              <SessionsMenu userId={user?.id} currentId={id} onOpen={(sid) => navigate(`/backtesting/${sid}/chart`)} onOverview={() => navigate(`/backtesting/${id}`)} onAll={() => navigate('/backtesting')} />
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 flex-shrink-0">
+            <button type="button" onClick={pauseSession} disabled={phase !== 'ready'} title="Save your progress and go back to the session overview"
+                    className="h-8 px-3 rounded-md text-[12.5px] font-semibold flex items-center gap-1.5 hover:bg-white/10 disabled:opacity-40" style={{ color: 'var(--text-secondary)', border: '1px solid var(--border-subtle)' }}>
+              <Pause size={13} /> <span className="hidden sm:inline">Pause</span>
+            </button>
+            <button type="button" onClick={() => setCompleteAsk(true)} disabled={phase !== 'ready' || isDone} title="Finish this session"
+                    className="h-8 px-3 rounded-md text-[12.5px] font-semibold flex items-center gap-1.5 hover:bg-white/5 disabled:opacity-40" style={{ color: 'var(--accent-purple-light)', border: '1px solid rgba(139,92,246,0.55)' }}>
+              <CheckCircle2 size={14} /> <span className="hidden sm:inline">Complete</span>
+            </button>
+          </div>
+        </div>
+
+        {/* ── chart toolbar ── timeframes · indicators · undo / redo · layouts · settings · screenshot · fullscreen */}
+        <div className="flex-shrink-0 flex items-center gap-1 px-2 h-10" style={{ background: 'var(--bg-card)', borderBottom: '1px solid var(--border-subtle)' }}>
+          <div className="flex items-center gap-1 min-w-0 flex-1 overflow-x-auto [&::-webkit-scrollbar]:hidden" style={{ scrollbarWidth: 'none' }}>
             <TimeframeMenu value={tf} onChange={changeTf} baseTf={baseTf} favorites={favTfs} onFavorites={setFavTfs} recentCustom={customTfs} onRecentCustom={setCustomTfs} />
             <div className="w-px h-5 mx-1 flex-shrink-0" style={{ background: 'var(--border-subtle)' }} />
             <TopBtn onClick={() => setShowIndicators(true)} active={indicators.length > 0}><Activity size={15} /> Indicators{indicators.length ? ` (${indicators.length})` : ''}</TopBtn>
@@ -895,18 +1034,10 @@ export default function BacktestWorkspace() {
           </div>
 
           <div className="flex items-center gap-1 flex-shrink-0">
-            <div className="hidden lg:flex items-center gap-4 px-3 text-[12px] whitespace-nowrap">
-              <span style={{ color: 'var(--text-muted)' }}>Balance <b className="tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmtUsd(acct.balance)}</b></span>
-              <span style={{ color: 'var(--text-muted)' }}>Equity <b className="tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmtUsd(acct.equity)}</b></span>
-              <span style={{ color: 'var(--text-muted)' }}>P&L <b className="tabular-nums" style={{ color: clr(acct.equity - (Number(session?.start_balance) || 0)) }}>{fmtUsd(acct.equity - (Number(session?.start_balance) || 0), { sign: true })}</b></span>
-            </div>
-
             <LayoutMenu layouts={layouts} activeId={activeLayoutId} onSave={saveLayoutAs} onUpdate={updateLayout} onLoad={loadLayout} onRename={renameLayout} onDelete={deleteLayout} />
-
             <TopBtn title="Settings" onClick={() => setSettingsOpen(true)} active={settingsOpen}><Settings size={15} /></TopBtn>
-
-            <TopBtn title="Save a screenshot" onClick={screenshot}><Camera size={15} /></TopBtn>
             <TopBtn title="Fullscreen" onClick={toggleFullscreen}>{fullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}</TopBtn>
+            <TopBtn title="Save a screenshot" onClick={screenshot}><Camera size={15} /></TopBtn>
           </div>
         </div>
 
@@ -966,10 +1097,12 @@ export default function BacktestWorkspace() {
               )}
             </div>
 
-            <ReplayBar clock={clock} playing={playing} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onNext={() => { setPlaying(false); next() }}
-                       speed={speed} onSpeed={setSpeed} selecting={selecting} onSelectBar={() => setSelecting(s => !s)}
-                       onJump={(v) => seekTo(new Date(v).getTime() / 1000)} progress={prog} atEnd={atEnd}
-                       minDate={candle ? toInput(now) : undefined} maxDate={endSec ? toInput(endSec) : undefined} />
+            {replayOpen && (
+              <ReplayBar clock={clock} playing={playing} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onNext={() => { setPlaying(false); next() }}
+                         speed={speed} onSpeed={setSpeed} selecting={selecting} onSelectBar={() => setSelecting(s => !s)}
+                         onJump={(v) => seekTo(new Date(v).getTime() / 1000)} onSeekFrac={seekFrac} progress={prog} atEnd={atEnd}
+                         minDate={candle ? toInput(now) : undefined} maxDate={endSec ? toInput(endSec) : undefined} />
+            )}
 
             <Splitter orientation="horizontal" title="Drag to resize · double-click to reset"
                       onDragStart={() => { dragFrom.current = layout.posH ?? Math.max(60, (posRef.current?.offsetHeight || 0) - 38) }}
@@ -977,7 +1110,7 @@ export default function BacktestWorkspace() {
                       onReset={() => setLayout(l => ({ ...l, posH: null }))} />
             <div ref={posRef}>
               <PositionsPanel fmtTime={tzFmt.dateTime} positions={engine?.positions || []} orders={engine?.orders || []} closed={engine?.closed || []} digits={digits}
-                              pnlOf={pnlOf} onClose={closePosition} onCloseAll={closeAllPositions} onCancelOrder={cancelOrder} floating={acct.floating} contentHeight={layout.posH} />
+                              pnlOf={pnlOf} onClose={closePosition} onCloseAll={closeAllPositions} onCancelOrder={cancelOrder} contentHeight={layout.posH} />
             </div>
           </div>
 
@@ -992,9 +1125,24 @@ export default function BacktestWorkspace() {
             <OrderPanel ref={orderRef} symbol={session?.symbol || ''} spec={spec} digits={digits} quote={quote} ready={!!candle && phase === 'ready'}
                         ticket={ticket} onTicket={setTicket} suggest={suggest} projectTicketPnl={trading.projectTicketPnl}
                         ticketMargin={(t) => marginUsd(spec, t.lots, t.entry || candle?.close || 0, session?.leverage || 100)}
-                        onConfirm={confirmTicket} stats={stats} account={acct} openCount={engine?.positions?.length || 0} />
+                        onConfirm={confirmTicket} stats={stats} account={acct} openCount={engine?.positions?.length || 0}>
+              <BacktestAIPanel session={session} spec={spec} trades={engine?.closed || []} replayProgress={prog} openCount={engine?.positions?.length || 0} />
+            </OrderPanel>
+          </div>
+
+          {/* icon rail — jump to a section of the side panel */}
+          <div className="hidden md:flex flex-col items-center gap-1 py-2 flex-shrink-0 w-10" style={{ background: 'var(--bg-card)', borderLeft: '1px solid var(--border-subtle)' }}>
+            {[['trade', ArrowLeftRight, 'Trade'], ['stats', BarChart3, 'Session stats'], ['ai', Sparkles, 'AI Analysis']].map(([k, Icon, label]) => (
+              <button key={k} type="button" title={label} onClick={() => openRail(k)}
+                      className="w-8 h-8 rounded-md flex items-center justify-center transition-colors hover:bg-white/10"
+                      style={{ color: layout.orderOpen && rail === k ? 'var(--accent-purple-light)' : 'var(--text-muted)', background: layout.orderOpen && rail === k ? 'rgba(139,92,246,0.15)' : undefined }}>
+                <Icon size={16} />
+              </button>
+            ))}
           </div>
         </div>
+
+        <AccountBar equity={acct.equity} balance={acct.balance} unrealized={acct.floating} netPnl={stats.netPnl} />
       </div>
 
       {settingsOpen && (
@@ -1009,6 +1157,13 @@ export default function BacktestWorkspace() {
       {rewindAsk && <RewindConfirm clock={tzFmt.clock(rewindAsk.T)} summary={rewindAsk.result.summary}
                                    onCancel={() => setRewindAsk(null)} onConfirm={() => { applyRewind(rewindAsk.T, rewindAsk.result); setRewindAsk(null) }} />}
       {nameDialog && <NameDialog {...nameDialog} onClose={() => setNameDialog(null)} />}
+      {completeAsk && (
+        <ConfirmDialog title="Complete this session?" confirmLabel={finishing ? 'Completing…' : 'Complete session'} busy={finishing} onConfirm={finishSession} onClose={() => !finishing && setCompleteAsk(false)}>
+          <p>{stats.trades} closed trade{stats.trades === 1 ? '' : 's'} · net {fmtUsd(stats.netPnl, { sign: true })}. Your progress is saved and you’ll see the session overview.</p>
+          {(engine?.positions?.length || 0) > 0 && <p className="mt-2" style={{ color: '#F59E0B' }}>{engine.positions.length} position{engine.positions.length === 1 ? ' is' : 's are'} still open and will stay open. Close {engine.positions.length === 1 ? 'it' : 'them'} first if you want {engine.positions.length === 1 ? 'it' : 'them'} counted.</p>}
+          <p className="mt-2">You can reopen the session any time — moving the replay or placing an order makes it active again.</p>
+        </ConfirmDialog>
+      )}
       {showIndicators && <IndicatorsDialog indicators={indicators} onChange={changeIndicators} onClose={() => setShowIndicators(false)} />}
       {settingsFor && (
         <DrawingSettingsDialog drawing={settingsFor} digits={digits} onClose={() => setSettingsFor(null)}
