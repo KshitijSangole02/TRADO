@@ -4,7 +4,7 @@ import toast from 'react-hot-toast'
 import {
   ArrowLeft, Undo2, Redo2, Camera, Maximize2, Minimize2, Settings, Activity, RotateCcw, AlertTriangle,
   Copy, ClipboardPaste, BellPlus, TrendingUp, TrendingDown, PlusSquare, Table, ListTree, Lock, Unlock, Trash2, Layers, Crosshair,
-  Pause, CheckCircle2, ChevronDown, ArrowLeftRight, BarChart3, History,
+  Pause, CheckCircle2, ChevronDown, ArrowLeftRight, BarChart3, History, Globe, SkipBack, SkipForward,
 } from 'lucide-react'
 import PageWrapper from '../../components/layout/PageWrapper'
 import PairIcon from '../../components/ui/PairIcon'
@@ -19,6 +19,7 @@ import OrderPanel from '../../components/backtest/OrderPanel'
 import PositionsPanel from '../../components/backtest/PositionsPanel'
 import AccountBar from '../../components/backtest/AccountBar'
 import Popover from '../../components/backtest/Popover'
+import { sessionRows } from '../../lib/backtest/sessionJump'
 import ReplayBar from '../../components/backtest/ReplayBar'
 import TimeframeMenu from '../../components/backtest/TimeframeMenu'
 import StatusLine, { isMarketOpen } from '../../components/backtest/StatusLine'
@@ -134,45 +135,59 @@ const Chip = ({ children, color, bg, border, title }) => (
         style={{ color: color || 'var(--text-secondary)', background: bg || 'rgba(255,255,255,0.06)', border: border ? `1px solid ${border}` : undefined }}>{children}</span>
 )
 
-/** "Sessions" dropdown in the top bar — switch to another backtest session. */
-function SessionsMenu({ userId, currentId, onOpen, onOverview, onAll }) {
+/**
+ * "Sessions" dropdown in the top bar — the four forex market sessions (Sydney, Tokyo, London, New York).
+ * Each shows whether it is open at the REPLAY clock (not today's), its local hours with the right daylight-saving
+ * zone for that date, and jumps the replay straight to its previous / next open.
+ */
+function MarketSessionsMenu({ now, startSec, endSec, tzFmt, is24h, onJump }) {
   const [open, setOpen] = useState(false)
-  const [list, setList] = useState(null)
   const anchor = useRef(null)
-  useEffect(() => {
-    if (!open || !userId) return
-    let off = false
-    setList(null)
-    api.listSessions(userId).then(l => !off && setList(l)).catch(() => !off && setList([]))
-    return () => { off = true }
-  }, [open, userId])
+  const rows = useMemo(() => (now ? sessionRows(now, is24h) : []), [now, is24h])
+  const inRange = (t) => t != null && t >= startSec && t < endSec
+  const Jump = ({ t, label, icon: Icon, color }) => {
+    const ok = inRange(t)
+    return (
+      <button type="button" disabled={!ok} onClick={() => { setOpen(false); onJump(t) }}
+              title={ok ? undefined : t == null ? 'Not available' : t < startSec ? 'Before the start of this backtest' : 'After the end of this backtest'}
+              className="flex-1 min-w-0 rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-white/10 disabled:opacity-35 disabled:hover:bg-transparent"
+              style={{ border: '1px solid var(--border-subtle)' }}>
+        <span className="flex items-center gap-1 text-[10.5px] font-semibold" style={{ color }}><Icon size={11} />{label}</span>
+        <span className="block text-[11px] mt-0.5 truncate tabular-nums" style={{ color: 'var(--text-secondary)' }}>{t != null ? tzFmt.clock(t) : '—'}</span>
+      </button>
+    )
+  }
   return (
     <>
       <div ref={anchor}>
-        <TopBtn title="Your backtest sessions" onClick={() => setOpen(o => !o)} active={open}>
-          <Layers size={14} /> Sessions <ChevronDown size={13} />
+        <TopBtn title="Forex market sessions — jump the replay to a session open" onClick={() => setOpen(o => !o)} active={open} disabled={!now}>
+          <Globe size={14} /> Sessions <ChevronDown size={13} />
         </TopBtn>
       </div>
-      <Popover anchorRef={anchor} open={open} onClose={() => setOpen(false)} align="left" style={{ width: 300 }}>
-        <div className="py-1.5 max-h-[360px] overflow-y-auto">
-          {list === null && <p className="px-4 py-3 text-[12px]" style={{ color: 'var(--text-muted)' }}>Loading…</p>}
-          {list?.length === 0 && <p className="px-4 py-3 text-[12px]" style={{ color: 'var(--text-muted)' }}>No sessions yet.</p>}
-          {list?.map(sx => (
-            <button key={sx.id} onClick={() => { setOpen(false); if (sx.id !== currentId) onOpen(sx.id) }}
-                    className="w-full flex items-center gap-2.5 px-3.5 py-2 text-left hover:bg-white/5">
-              <PairIcon symbol={sx.symbol} size={18} />
-              <span className="flex-1 min-w-0">
-                <span className="block text-[12.5px] font-semibold truncate" style={{ color: sx.id === currentId ? 'var(--accent-purple-light)' : 'var(--text-primary)' }}>{sx.name}</span>
-                <span className="block text-[10.5px]" style={{ color: 'var(--text-muted)' }}>{sx.symbol} · {sx.status === 'completed' ? 'Completed' : 'Active'}</span>
-              </span>
-              {sx.id === currentId && <span className="text-[10px] font-semibold" style={{ color: 'var(--accent-purple-light)' }}>Open</span>}
-            </button>
+      <Popover anchorRef={anchor} open={open} onClose={() => setOpen(false)} align="left" style={{ width: 352 }}>
+        <div className="px-3.5 pt-3 pb-1">
+          <p className="text-[12.5px] font-bold" style={{ color: 'var(--text-primary)' }}>Market sessions</p>
+          <p className="text-[10.5px] mt-0.5" style={{ color: 'var(--text-muted)' }}>Jump the replay to a session open. Shown for the replay date, in chart time.</p>
+        </div>
+        <div className="p-2 space-y-2 max-h-[440px] overflow-y-auto">
+          {rows.map(r => (
+            <div key={r.id} className="rounded-xl p-2.5" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.05)' }}>
+              <div className="flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: r.color, boxShadow: r.open ? `0 0 8px ${r.color}` : 'none', opacity: r.open ? 1 : 0.45 }} />
+                <span className="text-[13px] font-semibold" style={{ color: 'var(--text-primary)' }}>{r.name} Session</span>
+                <span className="ml-auto text-[10px] font-semibold px-1.5 py-0.5 rounded" style={r.open ? { color: '#22C55E', background: 'rgba(34,197,94,0.14)' } : { color: 'var(--text-muted)', background: 'rgba(255,255,255,0.06)' }}>{r.open ? 'OPEN' : 'CLOSED'}</span>
+              </div>
+              <p className="text-[11px] mt-1 ml-4" style={{ color: 'var(--text-muted)' }}>{r.hours} · {r.statusText}</p>
+              <div className="flex gap-1.5 mt-2">
+                <Jump t={r.prevOpen} label="Previous open" icon={SkipBack} color="var(--text-muted)" />
+                <Jump t={r.nextOpen} label="Next open" icon={SkipForward} color={r.color} />
+              </div>
+            </div>
           ))}
         </div>
-        <div className="flex" style={{ borderTop: '1px solid var(--border-subtle)' }}>
-          <button onClick={() => { setOpen(false); onOverview() }} className="flex-1 py-2.5 text-[12px] font-semibold hover:bg-white/5" style={{ color: 'var(--text-secondary)' }}>Session overview</button>
-          <button onClick={() => { setOpen(false); onAll() }} className="flex-1 py-2.5 text-[12px] font-semibold hover:bg-white/5" style={{ color: 'var(--text-secondary)', borderLeft: '1px solid var(--border-subtle)' }}>All sessions</button>
-        </div>
+        <p className="px-3.5 py-2.5 text-[10px] leading-snug" style={{ color: 'var(--text-muted)', borderTop: '1px solid var(--border-subtle)' }}>
+          Local hours Mon–Fri with daylight saving applied for the replay date — same model as Tools → Market Hours. Holidays aren’t modelled.
+        </p>
       </Popover>
     </>
   )
@@ -1006,7 +1021,7 @@ export default function BacktestWorkspace() {
             </div>
             <div className="flex items-center gap-1">
               <TopBtn title="Show / hide the replay controls" onClick={() => setReplayOpen(!replayOpen)} active={replayOpen}><History size={14} /> Replay</TopBtn>
-              <SessionsMenu userId={user?.id} currentId={id} onOpen={(sid) => navigate(`/backtesting/${sid}/chart`)} onOverview={() => navigate(`/backtesting/${id}`)} onAll={() => navigate('/backtesting')} />
+              <MarketSessionsMenu now={now} startSec={startSec} endSec={endSec} tzFmt={tzFmt} is24h={timeFormat === '24h'} onJump={seekTo} />
             </div>
           </div>
 
