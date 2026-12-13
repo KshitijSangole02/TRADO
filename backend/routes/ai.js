@@ -289,9 +289,13 @@ function sanitizeVisualSpec(raw = {}) {
     filters: {
       strategies: strList(f.strategies), symbols: strList(f.symbols), sides: strList(f.sides, 2), sessions: strList(f.sessions, 3),
       excludeWeekdays: strList(f.excludeWeekdays, 7), onlyWeekdays: strList(f.onlyWeekdays, 7),
+      backtests: strList(f.backtests, 8),
     },
+    // which data the chart is drawn from: the live trading journal, or the trader's backtesting sessions
+    source: raw.source === 'backtest' ? 'backtest' : 'journal',
   }
   if (spec.period === 'custom' && !spec.customStart) spec.period = 'last_30_days'
+  if (spec.source === 'backtest' && raw.kind === 'adherence') return null   // plan/checklist adherence only exists for journal trades
   if (VISUAL_DIMS.includes(raw.groupBy)) spec.groupBy = raw.groupBy
   if (['profit_factor', 'win_rate'].includes(raw.metric)) spec.metric = raw.metric
   if (['auto', 'day', 'week', 'month'].includes(raw.interval)) spec.interval = raw.interval
@@ -304,7 +308,7 @@ function sanitizeVisualSpec(raw = {}) {
 }
 
 router.post('/coach-plan', AI_LIMITER, async (req, res) => {
-  const { message = '', strategies = [], symbols = [], previousSpecs = [], today } = req.body || {}
+  const { message = '', strategies = [], symbols = [], previousSpecs = [], today, backtestSessions = [], hasBacktests = false, lastSource = 'journal' } = req.body || {}
   const todayStr = isoDate(today) || new Date().toISOString().slice(0, 10)
 
   const prompt = `You are the planning step of a trading-journal AI coach. Decide whether the trader's message is best answered with one or two charts, and if so describe them as JSON. You do NOT answer the question and you never output numbers about their trades.
@@ -314,6 +318,9 @@ The trader's strategy names: ${JSON.stringify(strList(strategies, 30))}
 The trader's symbols: ${JSON.stringify(strList(symbols, 40))}
 Chart specs shown in the previous reply (use them to resolve follow-ups like "same but excluding Fridays"): ${JSON.stringify(Array.isArray(previousSpecs) ? previousSpecs.slice(0, 2) : [])}
 
+DATA SOURCE — every spec needs a source field: journal (the trader's live/real trading journal, the default) or backtest (their backtesting: manual replay practice on historical candles). Use backtest when the message mentions backtesting/backtest, replaying, practice or simulated trading, paper/demo practice sessions, or one of their backtest session names. ${hasBacktests ? `Their backtest session names: ${JSON.stringify(strList(backtestSessions, 30))} — when the message is about specific ones, put the matching names in filters.backtests.` : 'They have no backtest sessions yet.'} If the message does not say which source and is a follow-up, keep the source of the previous reply (the previous reply was about: ${lastSource === 'backtest' ? 'backtest' : 'journal'} data). For backtest specs: the period defaults to all_time (backtest trades carry historical market dates, so last_month would almost always be empty — only use another period when the trader names one), and the adherence kind is not available (return no spec for it). Weekdays and hours of backtest trades are market time (UTC).
+
+
 Chart kinds:
 - "pnl_timeline": P&L over a period (bars) plus a cumulative line. Use for "show my P&L", "how did I do last month", "results this week".
 - "equity": cumulative equity curve with drawdown. Use for "equity curve", "drawdown", "account growth".
@@ -321,7 +328,7 @@ Chart kinds:
 - "whatif": actual vs projected result if a rule had been applied. Needs "whatIf": {"dimension": one of the groupBy values, "mode": "exclude" or "only", "values": [..]}. For weekday use numbers; for hour use hour numbers 0-23; for strategy/symbol/session use the names. Use for "what if I skipped Fridays", "what if I only traded London".
 - "adherence": how well the trader followed their trading plan/checklist and daily loss limit. Use for "did I follow my plan", "discipline", "rule adherence".
 
-Fields for every spec: "kind", "period" (one of ${VISUAL_PERIODS.join(', ')}; use "custom" with "customStart"/"customEnd" as YYYY-MM-DD only for explicit date ranges; "last 3 months" = last_90_days), "filters": {"strategies": [], "symbols": [], "sides": [], "sessions": [], "excludeWeekdays": [], "onlyWeekdays": []}. Put things like "excluding Fridays" in filters.excludeWeekdays, "only Gap and Go trades" in filters.strategies. Match strategy and symbol names to the lists above when they clearly refer to the same thing, otherwise copy what the trader said.
+Fields for every spec: "kind", "source", "period" (one of ${VISUAL_PERIODS.join(', ')}; use "custom" with "customStart"/"customEnd" as YYYY-MM-DD only for explicit date ranges; "last 3 months" = last_90_days), "filters": {"strategies": [], "symbols": [], "sides": [], "sessions": [], "excludeWeekdays": [], "onlyWeekdays": [], "backtests": []}. Put things like "excluding Fridays" in filters.excludeWeekdays, "only Gap and Go trades" in filters.strategies. Match strategy and symbol names to the lists above when they clearly refer to the same thing, otherwise copy what the trader said.
 If no period is mentioned use "last_30_days" (or the previous spec's period for a follow-up).
 Return at most 2 specs. If the message is general advice, psychology, a greeting, or otherwise does not need a chart of their data, return an empty list. The message may be in any language.
 
@@ -341,7 +348,7 @@ Trader's message: ${JSON.stringify(String(message).slice(0, 600))}`
 // `visualFacts` (numbers computed from the real trades). Gemini narrates those
 // and must not use any other figures for the charted period.
 router.post('/chat', AI_LIMITER, async (req, res) => {
-  const { message, tradeContext = [], conversationHistory = [], visualFacts = [], visualNotes = [], hasVisuals = false } = req.body
+  const { message, tradeContext = [], conversationHistory = [], visualFacts = [], visualNotes = [], hasVisuals = false, journalDigest = '', backtestDigest = '', focus = 'journal' } = req.body
   const ctx = buildTradeContext(tradeContext)
   const facts = (Array.isArray(visualFacts) ? visualFacts : []).filter(f => typeof f === 'string').slice(0, 60).map(f => f.slice(0, 400))
   const notes = (Array.isArray(visualNotes) ? visualNotes : []).filter(f => typeof f === 'string').slice(0, 6).map(f => f.slice(0, 300))
@@ -361,18 +368,42 @@ NOTES ABOUT THE DATA (state these plainly and do not invent data to fill the gap
 ${notes.map(n => `- ${n}`).join('\n')}`
   }
 
-  const systemCtx = `You are Trado AI — an expert, empathetic trading coach.
-You have access to this trader's real data:
-${ctx.summary}
+  // Deterministic fact sheets built in the browser from the trader's own rows (lib/coachDigest.js,
+  // lib/backtest/coachData.js). Gemini narrates them — it never computes, estimates or invents a figure.
+  const digestText = (v, max = 9000) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+  const jDigest = digestText(journalDigest)
+  const bDigest = digestText(backtestDigest, 11000)
+  const dataBlock = `
+TRADER'S LIVE JOURNAL (real trades they took in the market):
+${jDigest || ctx.summary}
 
-Be concise, specific, and helpful. Use the trader's actual data when answering. If you don't have enough data, say so. Never make up numbers.${visualBlock}
+TRADER'S BACKTESTING (manual replay practice on historical candles — NOT real-money or live trades):
+${bDigest || 'The trader has no backtesting sessions yet.'}`
+  const focusRule = focus === 'backtest'
+    ? 'This question is about their BACKTESTING — answer from the BACKTESTING section only; do not mix in live-journal numbers unless they ask to compare.'
+    : 'Answer from the LIVE JOURNAL unless the question is clearly about backtesting.'
+
+  const systemCtx = `You are Trado AI — an expert, empathetic trading coach.
+You know this trader's real data, given below as exact, pre-computed fact sheets:
+${dataBlock}
+
+HOW TO ANSWER
+- ${focusRule}
+- Live-journal results and backtesting results are different things; never present one as the other, and say which you are talking about whenever it could be unclear.
+- Use ONLY numbers that appear in the fact sheets (or in CHARTS below). Quote them exactly; do not recalculate, round differently or estimate. If something isn't in the data (a period, a symbol, a metric), say so plainly instead of guessing.
+- Give the direct answer first (e.g. the best day, the session, the number), then one or two sentences of evidence, then — when they ask how to improve, or the data clearly shows a weakness — 2–3 concrete, specific actions tied to their numbers.
+- Respect sample size: results marked "low sample", or under about 10 trades, are tentative — say so rather than declaring a pattern. Backtest results are not predictions of live performance.
+- For backtesting, weekdays and hours are market time (UTC), exactly as the fact sheet states. Forex sessions (Sydney, Tokyo, London, New York) use their real local hours with daylight saving.
+- If they ask whether a backtest is "ongoing" or "active", use the ACTIVE / ONGOING NOW line.
+
+Be concise and specific. Never make up numbers.${visualBlock}
 
 LANGUAGE — critical: respond in the SAME language (and the same casual/formal tone) as the user's latest message below. If they write in Hindi, reply in Hindi. If they write in Hinglish (a Hindi-English mix, e.g. "yaar mujhe nahi pata mai kaha galti krr raha hu"), reply in that same natural Hinglish mix — don't switch to pure English or pure Hindi. If they write in English, reply in English. Match whatever language or mix they use, every message, even if it changes partway through the conversation.`
 
   const history = conversationHistory.slice(-6).map(m => `${m.role === 'user' ? 'User' : 'Trado AI'}: ${m.text}`).join('\n')
   const fullPrompt = `${systemCtx}\n\n${history}\nUser: ${message}\nTrado AI:`
 
-  const result = await callGemini(fullPrompt, { temperature: 0.7, maxOutputTokens: 800 })
+  const result = await callGemini(fullPrompt, { temperature: 0.5, maxOutputTokens: 1100 })
   if (!result.ok) return res.json({ aiAvailable: false, reason: result.reason, message: result.message })
   res.json({ aiAvailable: true, content: result.text })
 })

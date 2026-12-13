@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useCallback } from 'react'
 import {
   Sparkles, Send, Loader2, Trash2, Bot, BarChart3, TrendingDown, TrendingUp,
   Shield, AlertTriangle, Clock, Target, Brain,
@@ -7,6 +7,8 @@ import { computeStats, formatPnl } from '../../lib/utils'
 import { useAuth } from '../../hooks/useAuth'
 import { buildVisual, localPlan } from '../../lib/coachVisuals'
 import CoachVisual, { CoachText } from './CoachVisuals'
+import { buildTradeDigest } from '../../lib/coachDigest'
+import { loadBacktestForCoach, buildBacktestDigest, mentionsBacktest } from '../../lib/backtest/coachData'
 
 const BACKEND = import.meta.env.VITE_BACKEND_URL || 'http://localhost:4000'
 
@@ -23,6 +25,17 @@ const QUICK_ACTIONS = [
   { icon: Clock,         label: 'Best trading hours' },
   { icon: Target,        label: 'Position sizing help' },
   { icon: Brain,         label: 'Trading psychology' },
+  { icon: BarChart3,     label: 'How is my backtesting performance?' },
+  { icon: Clock,         label: 'Which day is my best for backtesting?' },
+  { icon: Target,        label: 'Where do I need to improve in backtesting?' },
+  { icon: Shield,        label: 'Is any backtesting session ongoing?' },
+]
+
+const BACKTEST_FOLLOW_UPS = [
+  'Which forex session suits me best in backtesting?',
+  'Am I improving across my backtests?',
+  'How is my stop loss discipline in backtests?',
+  'Show my backtest equity curve',
 ]
 
 const FOLLOW_UPS = [
@@ -41,24 +54,49 @@ export default function AICoachTab({ user, trades }) {
   const [history, setHistory]   = useState([])
   const bottomRef = useRef(null)
 
+  // The trader's backtesting (sessions + every closed backtest trade), loaded once and refreshed when stale,
+  // so questions about it are answered from their real data rather than guessed.
+  const btRef = useRef({ data: null, loadedAt: 0, promise: null })
+  const ensureBacktest = useCallback(async (force = false) => {
+    const c = btRef.current
+    if (!user?.id) return null
+    if (c.promise) return c.promise
+    if (!force && c.data && Date.now() - c.loadedAt < 90_000) return c.data
+    c.promise = loadBacktestForCoach(user.id)
+      .then(d => { c.data = d; c.loadedAt = Date.now(); return d })
+      .catch(() => c.data)          // keep whatever we had; backtesting is optional context
+      .finally(() => { c.promise = null })
+    return c.promise
+  }, [user?.id])
+  useEffect(() => { ensureBacktest(true) }, [ensureBacktest])
+
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages, loading])
 
   // Step 1: ask the planner which visuals (if any) the question calls for.
   // Falls back to a small keyword planner so charts still show if Gemini is down.
-  async function planVisuals(text) {
+  async function planVisuals(text, bt) {
+    const backtestSessions = (bt?.sessions || []).map(s => s.name).slice(0, 30)
     const strategies = [...new Set(trades.map(t => t.strategy).filter(Boolean))].slice(0, 30)
     const symbols = [...new Set(trades.map(t => t.symbol).filter(Boolean))].slice(0, 40)
     const previousSpecs = [...messages].reverse().find(m => m.role === 'ai' && m.specs?.length)?.specs || []
     try {
       const res = await fetch(`${BACKEND}/api/ai/coach-plan`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: text, strategies, symbols, previousSpecs, today: new Date().toISOString().slice(0, 10) }),
+        body: JSON.stringify({
+          message: text, strategies, symbols, previousSpecs, today: new Date().toISOString().slice(0, 10),
+          backtestSessions, hasBacktests: backtestSessions.length > 0,
+          // a follow-up like "and on Fridays?" keeps talking about whatever the last reply was about
+          lastSource: previousSpecs[0]?.source || (messages.length && mentionsBacktest(messages[messages.length - 1]?.text) ? 'backtest' : 'journal'),
+        }),
       })
       const data = await res.json()
       if (data.aiAvailable && Array.isArray(data.visuals)) return data.visuals
     } catch { /* fall through to the local planner */ }
     return localPlan(text)
   }
+
+  // Which data the question is about, for the chat step (the planner decides it for charts; this covers text-only answers).
+  const focusFor = (text, specs) => (specs.some(s => s.source === 'backtest') || mentionsBacktest(text)) ? 'backtest' : 'journal'
 
   async function send(msg) {
     const text = (msg || input).trim()
@@ -69,10 +107,12 @@ export default function AICoachTab({ user, trades }) {
 
     const newHistory = [...history, { role: 'user', text }]
     try {
-      const specs = (await planVisuals(text)).slice(0, 2)
+      const bt = await ensureBacktest()
+      const specs = (await planVisuals(text, bt)).slice(0, 2)
       const visuals = [], visualFacts = [], visualNotes = []
       specs.forEach(spec => {
-        const built = buildVisual(spec, trades, { coachSettings: profile?.coach_settings })
+        const fromBacktest = spec.source === 'backtest'
+        const built = buildVisual(spec, fromBacktest ? (bt?.trades || []) : trades, { coachSettings: fromBacktest ? undefined : profile?.coach_settings })
         if (built.visual) { visuals.push(built.visual); visualFacts.push(...built.facts) }
         else if (built.note) visualNotes.push(built.note)
         if (built.notes?.length) visualNotes.push(...built.notes)
@@ -83,6 +123,10 @@ export default function AICoachTab({ user, trades }) {
         body: JSON.stringify({
           message: text, tradeContext: trades.slice(0, 40), conversationHistory: history.slice(-6),
           visualFacts, visualNotes, hasVisuals: visuals.length > 0,
+          // the trader's real data, as deterministic fact sheets — Gemini narrates them, it never computes
+          journalDigest: buildTradeDigest(trades, { timeNote: 'your local time' }).join('\n'),
+          backtestDigest: bt ? buildBacktestDigest(bt) : '',
+          focus: focusFor(text, specs),
         }),
       })
       const data = await res.json()
@@ -101,6 +145,8 @@ export default function AICoachTab({ user, trades }) {
   }
 
   const hasStarted = messages.length > 0
+  const lastUser = [...messages].reverse().find(m => m.role === 'user')?.text || ''
+  const followUps = mentionsBacktest(lastUser) ? BACKTEST_FOLLOW_UPS : FOLLOW_UPS
 
   return (
     <div className="glass-card flex flex-col overflow-hidden" style={{ height: 'calc(100vh - 300px)', minHeight: 480 }}>
@@ -128,7 +174,7 @@ export default function AICoachTab({ user, trades }) {
             </div>
             <h3 className="text-lg font-bold mb-1.5" style={{ color: 'var(--text-primary)' }}>How can I help you today?</h3>
             <p className="text-sm max-w-md" style={{ color: 'var(--text-muted)' }}>
-              I'm your AI trading coach. Ask me about trading strategies, analyze your performance, or get help with trading psychology — in any language you're comfortable with.
+              I'm your AI trading coach. Ask me about your live trades or your backtesting — best days, sessions, where to improve — or get help with strategy and psychology, in any language you're comfortable with.
             </p>
           </div>
 
@@ -203,7 +249,7 @@ export default function AICoachTab({ user, trades }) {
           )}
           {!loading && messages.length > 0 && messages[messages.length - 1].role === 'ai' && (
             <div className="flex flex-wrap gap-2 pt-1">
-              {FOLLOW_UPS.map(q => (
+              {followUps.map(q => (
                 <button key={q} onClick={() => send(q)}
                         className="text-[11px] px-2.5 py-1.5 rounded-full transition-opacity hover:opacity-80"
                         style={{ background: 'var(--bg-hover, rgba(255,255,255,0.04))', border: '1px solid var(--border-subtle)', color: 'var(--text-secondary)' }}>
