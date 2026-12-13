@@ -9,10 +9,10 @@ const SEVERITY_STYLE = {
   success:  { icon: Check,         color: 'var(--positive-green)',      bg: 'rgba(34,197,94,0.14)' },
 }
 
-// Matches the reference recording: rounded card, icon-in-a-circle, bold
-// title + muted subtitle, a bottom progress bar that depletes over
-// `duration` and pauses on hover, and a close button that only appears on
-// hover. react-hot-toast handles the slide-in/out + stacking (via
+// Compact rounded card: small icon-in-a-circle, semibold title + muted subtitle
+// (vertically centred, so one-line toasts don't leave an empty gap), a slim
+// progress bar that depletes over `duration` and pauses on hover, and a close
+// button that only appears on hover. react-hot-toast handles the slide-in/out + stacking (via
 // `toast.custom`); this component owns everything inside one toast.
 //
 // This is the ONE toast design used everywhere in the app — generic
@@ -48,36 +48,39 @@ export default function NotificationToast({ t, title, message, severity = 'info'
     <div
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      className="relative overflow-hidden rounded-2xl"
+      className="relative overflow-hidden"
       style={{
         background: 'var(--bg-card)',
         border: '1px solid var(--border-subtle)',
-        width: 360,
-        maxWidth: '90vw',
-        boxShadow: '0 12px 32px rgba(0,0,0,0.35)',
+        borderRadius: 14,
+        width: 'max-content',
+        minWidth: 280,
+        maxWidth: 'min(380px, 90vw)',
+        boxShadow: '0 8px 24px rgba(0,0,0,0.35)',
         opacity: t.visible ? 1 : 0,
         transform: t.visible ? 'translateY(0)' : 'translateY(-12px)',
         transition: 'opacity 220ms ease, transform 220ms ease',
       }}>
-      <div className="flex items-start gap-3 p-4 pr-9">
-        <div className="w-11 h-11 rounded-full flex items-center justify-center flex-shrink-0" style={{ background: style.bg }}>
-          <Icon size={18} style={{ color: style.color }} className={loading ? 'animate-spin' : undefined} />
+      <div className="flex items-center gap-3 pl-3.5 pr-10 pt-3 pb-3.5">
+        <div className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0" style={{ background: style.bg }}>
+          <Icon size={15} strokeWidth={2.5} style={{ color: style.color }} className={loading ? 'animate-spin' : undefined} />
         </div>
-        <div className="min-w-0 pt-0.5">
-          <p className="text-sm font-bold leading-snug" style={{ color: 'var(--text-primary)' }}>{title}</p>
+        <div className="min-w-0">
+          <p className="text-[13.5px] font-semibold leading-snug" style={{ color: 'var(--text-primary)' }}>{title}</p>
           {message && <p className="text-xs mt-0.5 leading-snug" style={{ color: 'var(--text-muted)' }}>{message}</p>}
         </div>
       </div>
 
-      <button onClick={() => toast.dismiss(t.id)}
-              className="absolute top-2.5 right-2.5 w-6 h-6 rounded-lg flex items-center justify-center transition-opacity duration-150"
-              style={{ background: 'rgba(255,255,255,0.07)', color: 'var(--text-muted)', opacity: hovered ? 1 : 0 }}>
+      <button onClick={() => toast.dismiss(t.id)} aria-label="Dismiss"
+              className="absolute top-1/2 -translate-y-1/2 right-2.5 w-6 h-6 rounded-md flex items-center justify-center transition-all duration-150 hover:bg-white/10"
+              style={{ color: 'var(--text-muted)', opacity: hovered ? 1 : 0, pointerEvents: hovered ? 'auto' : 'none' }}>
         <X size={13} />
       </button>
 
+      {/* progress — a slim bar inset from the rounded corners, so it never curls around them */}
       {!loading && (
-        <div className="absolute bottom-0 left-0 right-0 h-[3px]" style={{ background: 'rgba(255,255,255,0.06)' }}>
-          <div className="h-full"
+        <div className="absolute bottom-0 left-3.5 right-3.5 h-[2px] rounded-full overflow-hidden" style={{ background: 'rgba(255,255,255,0.06)' }}>
+          <div className="h-full rounded-full"
                style={{
                  background: style.color,
                  animation: `trado-toast-bar ${duration}ms linear forwards`,
