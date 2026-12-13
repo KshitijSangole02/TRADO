@@ -81,6 +81,20 @@ export async function listTrades(sessionId) {
   return (data || []).map(fromRow)
 }
 
+/** Every closed backtest trade of the user across all sessions — feeds the AI Coach's backtesting knowledge. */
+export async function listAllTrades(userId) {
+  const { data, error } = await supabase
+    .from('backtest_trades')
+    .select('session_id,trade_key,side,lots,entry,exit_price,sl,tp,opened_at,closed_at,pnl,reason')
+    .eq('user_id', userId).order('closed_at', { ascending: true })
+  if (error) fail(error, 'Could not load backtest trades')
+  return (data || []).map(r => ({
+    sessionId: r.session_id, id: r.trade_key, side: r.side, lots: Number(r.lots), entry: Number(r.entry), exit: Number(r.exit_price),
+    sl: r.sl == null ? null : Number(r.sl), tp: r.tp == null ? null : Number(r.tp),
+    openedAt: Number(r.opened_at), closedAt: Number(r.closed_at), pnl: Number(r.pnl), reason: r.reason,
+  }))
+}
+
 export async function saveTrades(userId, sessionId, trades) {
   if (!trades.length) return
   const rows = trades.map(t => ({

@@ -19,7 +19,7 @@ const clamp = (v, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, v))
 export function sessionLabel(s) {
   if (!s) return null
   const key = String(s).toLowerCase().replace(/\s+/g, '_')
-  const map = { asian: 'Asian', london: 'London', new_york: 'New York', ny: 'New York' }
+  const map = { asian: 'Asian', london: 'London', new_york: 'New York', ny: 'New York', off_hours: 'Off-hours' }
   return map[key] || s
 }
 

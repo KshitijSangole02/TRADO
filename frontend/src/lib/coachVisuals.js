@@ -28,7 +28,7 @@ export const PERIODS = [
 
 const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-const SESSION_ORDER = ['Asian', 'London', 'New York']
+const SESSION_ORDER = ['Asian', 'London', 'New York', 'Off-hours']
 const PF_PLOT_CAP = 5 // keeps one huge profit factor from flattening the whole line
 
 const fmtMoney = (v) => {
@@ -118,6 +118,7 @@ function dimValue(t, dim) {
     case 'weekday': return WEEKDAY_NAMES[tradeDate(t).getDay()]
     case 'hour': return String(tradeDate(t).getHours())
     case 'side': return String(t.side || '').toLowerCase() === 'short' ? 'Short' : 'Long'
+    case 'backtest': return t.backtest || 'Backtest'
     default: return 'Other'
   }
 }
@@ -160,6 +161,7 @@ function applyFilters(trades, filters = {}) {
   }
   filterBy('strategy', filters.strategies, strategies, 'strategy')
   filterBy('symbol', filters.symbols, symbols, 'symbol')
+  filterBy('backtest', filters.backtests, [...new Set(out.map(t => dimValue(t, 'backtest')))], 'backtest session')
 
   if (filters.sides?.length) {
     const want = filters.sides.map(s => /short|sell/i.test(s) ? 'Short' : 'Long')
@@ -179,6 +181,7 @@ function applyFilters(trades, filters = {}) {
 
 function filterSummary(filters = {}) {
   const parts = []
+  if (filters.backtests?.length) parts.push(filters.backtests.join(', '))
   if (filters.strategies?.length) parts.push(filters.strategies.join(', '))
   if (filters.symbols?.length) parts.push(filters.symbols.join(', '))
   if (filters.sessions?.length) parts.push(`${filters.sessions.map(s => sessionLabel(s)).join(', ')} session`)
@@ -425,7 +428,7 @@ export function buildVisual(spec = {}, allTrades = [], { coachSettings } = {}) {
   const fsum = filterSummary(spec.filters)
 
   if (!trades.length) {
-    return { note: `No closed trades found for ${range.label.toLowerCase()}${fsum ? ` with ${fsum}` : ''}${notes.length ? ` (${notes.join('; ')})` : ''}.`, notes }
+    return { note: `No closed ${spec.source === 'backtest' ? 'backtest ' : ''}trades found for ${range.label.toLowerCase()}${fsum ? ` with ${fsum}` : ''}${notes.length ? ` (${notes.join('; ')})` : ''}.`, notes }
   }
 
   let built
@@ -440,8 +443,8 @@ export function buildVisual(spec = {}, allTrades = [], { coachSettings } = {}) {
   if (built.note) return { note: built.note, notes }
 
   return {
-    visual: { ...built.visual, periodLabel: range.label, range: range.range, filterText: fsum, notes },
-    facts: [`Period: ${range.label} (${range.range})${fsum ? `; filters: ${fsum}` : ''}.`, ...built.facts],
+    visual: { ...built.visual, periodLabel: range.label, range: range.range, filterText: [spec.source === 'backtest' ? 'Backtesting' : '', fsum].filter(Boolean).join(' · '), notes },
+    facts: [`${spec.source === 'backtest' ? 'Source: BACKTESTING trades (practice replays on historical candles, not live trades). ' : ''}Period: ${range.label} (${range.range})${fsum ? `; filters: ${fsum}` : ''}.`, ...built.facts],
     notes,
   }
 }
@@ -450,6 +453,15 @@ export function buildVisual(spec = {}, allTrades = [], { coachSettings } = {}) {
 // Only used if the Gemini planner call fails, so charts still appear when the
 // model is down. English keywords only — Gemini handles every other language.
 export function localPlan(message = '') {
+  const plans = localPlanCore(message)
+  // backtesting questions are answered from backtest trades, over their whole history unless a period is named
+  if (/back[\s-]?test|replay|paper[\s-]?trad|practice session|simulat/i.test(message)) {
+    return plans.filter(p => p.kind !== 'adherence').map(p => ({ ...p, source: 'backtest', period: /today|yesterday|this week|last week|this month|last month|\d+ days|this year|quarter/i.test(message) ? p.period : 'all_time' }))
+  }
+  return plans
+}
+
+function localPlanCore(message = '') {
   const m = ` ${message.toLowerCase()} `
   const has = (...words) => words.some(w => m.includes(w))
 
