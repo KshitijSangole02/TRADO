@@ -189,16 +189,18 @@ const BacktestChart = forwardRef(function BacktestChart(
     const chart = chartRef.current, series = seriesRef.current
     if (!chart || !series || !ready) return
     const lineCol = cv.scaleLines.color || th.scaleLine
-    const ch = cv.crosshair.color || th.crosshair, chStyle = LS[cv.crosshair.style] ?? LineStyle.Dashed
     chart.applyOptions({
       layout: { textColor: cv.scaleText.color || th.scaleText, fontSize: cv.scaleText.size },
       grid: {
         vertLines: { visible: cv.vGrid.on, color: cv.vGrid.color || th.grid, style: LS[cv.vGrid.style] ?? LineStyle.Solid },
         horzLines: { visible: cv.hGrid.on, color: cv.hGrid.color || th.grid, style: LS[cv.hGrid.style] ?? LineStyle.Solid },
       },
+      // The crosshair is drawn by the overlay (DrawingOverlay) — TradingView's look, and it never disappears over empty
+      // space, over a drawing or under the legend. The chart still reports every pointer move (legend, "+" button).
       crosshair: {
-        vertLine: { color: ch, style: chStyle, width: 1, labelBackgroundColor: th.crossLabel },
-        horzLine: { color: ch, style: chStyle, width: 1, labelBackgroundColor: th.crossLabel },
+        mode: CrosshairMode.Normal,
+        vertLine: { visible: false, labelVisible: false },
+        horzLine: { visible: false, labelVisible: false },
       },
       rightPriceScale: {
         visible: true, borderVisible: true, borderColor: lineCol, minimumWidth: 74, invertScale: !!sc.invert,

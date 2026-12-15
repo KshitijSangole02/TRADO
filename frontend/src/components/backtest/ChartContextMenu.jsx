@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronRight } from 'lucide-react'
+import { usePortalRoot } from '../../lib/backtest/portal'
 
 /**
  * Right-click menu. `items`: { type:'sep' } | { label, shortcut?, icon?, onClick?, disabled?, danger?, children?: items[] }
@@ -8,6 +9,7 @@ import { ChevronRight } from 'lucide-react'
  */
 export default function ChartContextMenu({ x, y, items, onClose }) {
   const ref = useRef(null)
+  const root = usePortalRoot()                 // <body>, or the fullscreen element while the chart is fullscreen
   const [pos, setPos] = useState({ left: x, top: y })
   const [sub, setSub] = useState(null)               // index of the open submenu
 
@@ -52,11 +54,12 @@ export default function ChartContextMenu({ x, y, items, onClose }) {
     )
   }
 
+  if (!root) return null
   return createPortal(
     <div ref={ref} onContextMenu={(e) => e.preventDefault()} className="rounded-xl py-1.5"
          style={{ position: 'fixed', zIndex: 130, left: pos.left, top: pos.top, minWidth: 280, background: 'var(--bg-card)', border: '1px solid var(--border-subtle)', boxShadow: '0 20px 60px rgba(0,0,0,0.6)' }}>
       {items.map((it, i) => row(it, i, false))}
     </div>,
-    document.body,
+    root,
   )
 }

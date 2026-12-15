@@ -64,8 +64,10 @@ export default function StatusLine({
   const spread = quote ? quote.ask - quote.bid : 0
 
   return (
-    <div className="absolute top-2 left-3 z-20 flex flex-col items-start gap-1 max-w-[78%] max-h-[70%] overflow-y-auto [&::-webkit-scrollbar]:hidden select-none"
-         data-v={version} onPointerDown={(e) => e.stopPropagation()}>
+    // The legend box covers a big part of the chart, so it must let the pointer through: only its buttons and indicator rows
+    // take it. (It used to swallow every mouse move over the top-left of the chart, which made the crosshair vanish there.)
+    <div className="absolute top-2 left-3 z-20 flex flex-col items-start gap-1 max-w-[78%] max-h-[70%] pointer-events-none select-none"
+         data-v={version}>
       {(showHeader || showValues) && (
         <div className="flex flex-col items-start gap-0.5 px-1" style={{ color: fg, textShadow: shadow, fontFamily: TV_FONT }}>
           {showHeader && (
@@ -90,7 +92,7 @@ export default function StatusLine({
       )}
 
       {quote && (
-        <div className="flex items-stretch gap-1 px-1">
+        <div className="flex items-stretch gap-1 px-1 pointer-events-auto" data-bt-ui="" onPointerDown={(e) => e.stopPropagation()}>
           <button type="button" onClick={onSell} title="Sell at the bid" className="h-7 px-2.5 rounded-md text-[11.5px] font-bold tabular-nums hover:brightness-125 transition"
                   style={{ background: 'rgba(244,63,94,0.16)', border: '1px solid rgba(244,63,94,0.55)', color: '#FB7185' }}>
             <span className="opacity-70 mr-1">SELL</span>{quote.bid.toFixed(digits)}
@@ -110,7 +112,7 @@ export default function StatusLine({
         const label = st.indTitles ? (st.indInputs ? indicatorLabel(ind) : d.short) : ''
         const vals = st.indValues ? d.outputs.map(o => ({ k: o.key, v: ivals[ind.id]?.[o.key], c: o.color || ind.color })) : []
         return (
-          <div key={ind.id} className="group flex items-center gap-1.5 pl-2 pr-1 h-6 rounded-md text-[11.5px] font-medium"
+          <div key={ind.id} data-bt-ui="" onPointerDown={(e) => e.stopPropagation()} className="group pointer-events-auto flex items-center gap-1.5 pl-2 pr-1 h-6 rounded-md text-[11.5px] font-medium"
                style={{ fontFamily: TV_FONT, background: st.indBackground ? st.indBackgroundColor : 'transparent', border: st.indBackground ? '1px solid rgba(255,255,255,0.07)' : '1px solid transparent', color: off ? 'var(--text-muted)' : 'var(--text-secondary)', textShadow: st.indBackground ? undefined : '0 1px 3px rgba(0,0,0,0.6)' }}>
             <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: off ? 'transparent' : ind.color, border: `1.5px solid ${ind.color}` }} />
             {label && <span className="whitespace-nowrap">{label}</span>}

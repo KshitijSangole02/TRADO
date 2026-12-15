@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { usePortalRoot } from '../../lib/backtest/portal'
 import Popover from './Popover'
 import EmojiPicker from './EmojiPicker'
 import { TOOLS, TOOL_MENUS } from '../../lib/backtest/drawings'
@@ -94,6 +95,7 @@ const ACTIVE_BG = 'rgba(139,92,246,0.18)'
 // ── tooltip (rendered in <body> so the rail can never clip it) ─────────────
 function Tip({ text, children }) {
   const ref = useRef(null)
+  const root = usePortalRoot()
   const [pos, setPos] = useState(null)
   const timer = useRef(0)
   const show = () => { timer.current = window.setTimeout(() => { const r = ref.current?.getBoundingClientRect(); if (r) setPos({ x: r.right + 12, y: r.top + r.height / 2 }) }, 280) }
@@ -102,10 +104,10 @@ function Tip({ text, children }) {
   return (
     <div ref={ref} onPointerEnter={show} onPointerLeave={hide} onPointerDown={hide} className="relative flex">
       {children}
-      {pos && createPortal(
+      {pos && root && createPortal(
         <div className="fixed z-[200] pointer-events-none px-2.5 py-1.5 rounded-md text-[12px] whitespace-nowrap"
              style={{ left: pos.x, top: pos.y, transform: 'translateY(-50%)', background: '#2A2E39', color: '#fff', boxShadow: '0 4px 14px rgba(0,0,0,0.5)' }}>{text}</div>,
-        document.body,
+        root,
       )}
     </div>
   )

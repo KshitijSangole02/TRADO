@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { usePortalRoot } from '../../lib/backtest/portal'
 
 const MARGIN = 8
 
 /**
- * A dropdown that is rendered into <body> with position: fixed, so no parent's
+ * A dropdown that is rendered into <body> (or the fullscreen element) with position: fixed, so no parent's
  * overflow (the scrolling top bar, the narrow toolbar rail, a clipped panel) can
  * ever cut it off or add a scrollbar to it.
  *
@@ -16,6 +17,7 @@ export default function Popover({
   anchorRef, open, onClose, children, placement = 'bottom', align = 'left', offset = 6, className = '', style,
 }) {
   const ref = useRef(null)
+  const root = usePortalRoot()                 // <body>, or the fullscreen element while the chart is fullscreen
   const [pos, setPos] = useState(null)
 
   useLayoutEffect(() => {
@@ -51,7 +53,7 @@ export default function Popover({
     window.addEventListener('resize', place)
     window.addEventListener('scroll', place, true)
     return () => { ro?.disconnect(); window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true) }
-  }, [open, placement, align, offset, anchorRef])
+  }, [open, placement, align, offset, anchorRef, root])
 
   useEffect(() => {
     if (!open) return
@@ -67,7 +69,7 @@ export default function Popover({
     return () => { window.removeEventListener('pointerdown', down, true); window.removeEventListener('keydown', key) }
   }, [open, onClose, anchorRef])
 
-  if (!open) return null
+  if (!open || !root) return null
   return createPortal(
     <div ref={ref} className={className} data-bt-popover=""
          style={{
@@ -78,6 +80,6 @@ export default function Popover({
          }}>
       {children}
     </div>,
-    document.body,
+    root,
   )
 }
