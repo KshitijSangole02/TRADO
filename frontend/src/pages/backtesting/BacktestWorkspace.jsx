@@ -686,9 +686,9 @@ export default function BacktestWorkspace() {
     const add = (n) => { if (Number.isFinite(n) && n > 0) out.push(n) }
     for (const p of engine?.positions || []) { add(p.entry); add(p.sl); add(p.tp) }
     for (const o of engine?.orders || []) { add(o.price); add(o.sl); add(o.tp) }
-    if (ticket) { add(ticket.sl); add(ticket.tp) }
+    if (ticket) { add(ticket.sl); add(ticket.tp); if (ticket.orderType && ticket.orderType !== 'market') add(ticket.price) }
     return out
-  }, [engine?.positions, engine?.orders, ticket?.sl, ticket?.tp])  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [engine?.positions, engine?.orders, ticket?.sl, ticket?.tp, ticket?.price, ticket?.orderType])  // eslint-disable-line react-hooks/exhaustive-deps
 
   const trading = useMemo(() => ({
     positions: engine?.positions || [], orders: engine?.orders || [], pnlOf, projectPnl,

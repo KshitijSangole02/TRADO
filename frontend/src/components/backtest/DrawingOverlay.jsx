@@ -536,14 +536,20 @@ export default function DrawingOverlay({
   })
 
   const ticketLines = ticket && (() => {
-    const entry = ticket.entry
+    // A pending order (limit / stop) is placed at `ticket.price`, not at the current quote — that line is draggable too.
+    const pending = ticket.orderType && ticket.orderType !== 'market'
+    const entry = pending
+      ? (tradeDrag?.id === 'ticket' && tradeDrag.key === 'price' ? tradeDrag.price : ticket.price)
+      : ticket.entry
+    if (entry == null || !Number.isFinite(entry)) return null
     const yE = yOf(entry); if (yE == null) return null
+    const tk = { ...ticket, entry }                                    // P&L of SL / TP is measured from where the order fills
     const lines = ['sl', 'tp'].map((key) => {
       const price = tradeDrag?.id === 'ticket' && tradeDrag.key === key ? tradeDrag.price : ticket[key]
       if (price == null || !Number.isFinite(price)) return null
       const y = yOf(price); if (y == null) return null
       const col = key === 'sl' ? SL_COLOR : TP_COLOR
-      const pnl = trading.projectTicketPnl(ticket, price)
+      const pnl = trading.projectTicketPnl(tk, price)
       return (
         <g key={key}>
           <line x1={0} y1={y} x2={w} y2={y} stroke={col} strokeWidth={1.2} strokeDasharray="6 4" style={{ pointerEvents: 'none' }} />
@@ -553,10 +559,15 @@ export default function DrawingOverlay({
         </g>
       )
     })
+    const side = ticket.side === 'buy' ? 'Buy' : 'Sell'
+    const entryCol = ticket.side === 'buy' ? BUY : SELL
     return (
       <g>
-        <line x1={0} y1={yE} x2={w} y2={yE} stroke={ticket.side === 'buy' ? BUY : SELL} strokeWidth={1} strokeDasharray="1 4" style={{ pointerEvents: 'none' }} />
-        <TradeChip paneW={w} align={align} y={yE} color={ticket.side === 'buy' ? BUY : SELL} cursor="default" text={`${ticket.side === 'buy' ? 'Buy' : 'Sell'} ${ticket.lots || '—'} @ ${fmtP(entry, digits)}`} />
+        <line x1={0} y1={yE} x2={w} y2={yE} stroke={entryCol} strokeWidth={pending ? 1.2 : 1} strokeDasharray={pending ? '6 4' : '1 4'} style={{ pointerEvents: 'none' }} />
+        {pending && <line x1={0} y1={yE} x2={w} y2={yE} stroke="transparent" strokeWidth={10} style={{ pointerEvents: 'stroke', cursor: 'ns-resize' }} onPointerDown={(e) => beginTradeDrag(e, 'ticket', 'price', 'ticket')} />}
+        <TradeChip paneW={w} align={align} y={yE} color={entryCol} cursor={pending ? 'ns-resize' : 'default'}
+                   text={`${side}${pending ? ` ${ticket.orderType}` : ''} ${ticket.lots || '—'} @ ${fmtP(entry, digits)}`}
+                   onDragStart={pending ? (e) => beginTradeDrag(e, 'ticket', 'price', 'ticket') : undefined} title={pending ? 'Drag to move the entry price' : undefined} />
         {lines}
       </g>
     )
