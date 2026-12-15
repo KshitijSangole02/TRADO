@@ -108,6 +108,12 @@ export default function DrawingOverlay({
   const draftRef = useRef(null)
   const setDraft = (d) => { draftRef.current = d; setDraftState(d) }
   const [, setHover] = useState(null)
+  // Shift + click (cursor tool): TradingView's quick measure. Shift+click, move, click again; it goes away on the next click or Esc.
+  const [quick, setQuickState] = useState(null)           // { a, b, placing, down? }
+  const quickRef = useRef(null)
+  const setQuick = (q) => { quickRef.current = q; setQuickState(q) }
+  const live = useRef({})
+  live.current = { tool, proj, lockAll, hideAll, eraser: tool === 'eraser' }
   const [cross, setCross] = useState(null)                 // pointer in pane pixels while it is over the chart (drives the crosshair)
   const geom = useRef({ w: 0, h: 0 })
   geom.current = { w, h }
@@ -181,17 +187,67 @@ export default function DrawingOverlay({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready])
 
+  useEffect(() => {
+    const svg = svgRef.current, host = svg?.parentElement
+    if (!host) return undefined
+    const marketAt = (e) => {
+      const { proj: pr } = live.current
+      const r = svg.getBoundingClientRect()
+      return pr ? pr.toMarket({ x: e.clientX - r.left, y: e.clientY - r.top }, {}) : null
+    }
+    const down = (e) => {
+      const L = live.current, q = quickRef.current
+      if (e.button !== 0 || L.tool !== 'cursor' || L.hideAll || !L.proj) { if (q) setQuick(null); return }
+      const r = svg.getBoundingClientRect()
+      const x = e.clientX - r.left, y = e.clientY - r.top
+      const inPane = x >= 0 && y >= 0 && x <= geom.current.w && y <= geom.current.h
+      const onUi = e.target?.closest?.('[data-bt-ui],[data-bt-popover],button,input,textarea,select')
+      if (q?.placing) {                                         // the second click ends the measurement
+        e.preventDefault(); e.stopPropagation()
+        const m = marketAt(e)
+        setQuick({ a: q.a, b: m || q.b, placing: false })
+        return
+      }
+      if (q) setQuick(null)                                     // any other click clears a finished measurement
+      if (e.shiftKey && inPane && !onUi && !e.target?.closest?.('[data-draw-id]')) {
+        const m = marketAt(e)
+        if (!m) return
+        e.preventDefault(); e.stopPropagation()               // no chart pan / deselect underneath
+        setQuick({ a: m, b: m, placing: true, down: { x: e.clientX, y: e.clientY } })
+      }
+    }
+    const move = (e) => {
+      const q = quickRef.current
+      if (!q?.placing) return
+      const m = marketAt(e)
+      if (m) setQuick({ ...q, b: m })
+    }
+    const up = (e) => {                                        // press-drag-release with Shift held also works
+      const q = quickRef.current
+      if (!q?.placing || !q.down) return
+      if (Math.hypot(e.clientX - q.down.x, e.clientY - q.down.y) > 6) {
+        const m = marketAt(e)
+        setQuick({ a: q.a, b: m || q.b, placing: false })
+      } else setQuick({ ...q, down: null })
+    }
+    host.addEventListener('pointerdown', down, true)
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    return () => { host.removeEventListener('pointerdown', down, true); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up) }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready])
+
   // ── Escape cancels a half-drawn shape · Enter finishes a path / polyline ─
   useEffect(() => {
     const onKey = (e) => {
-      if (e.key === 'Escape') { setDraft(null); setZoomBox(null); setEditing(null) }
+      if (e.key === 'Escape') { setDraft(null); setZoomBox(null); setEditing(null); setQuick(null) }
       if (e.key === 'Enter' && draftRef.current?.poly) { e.preventDefault(); finishPoly(draftRef.current) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-  useEffect(() => { setDraft(null); setZoomBox(null) }, [tool])
+  useEffect(() => { setDraft(null); setZoomBox(null); setQuick(null) }, [tool])
 
   // ── Create ─────────────────────────────────────────────────────────────
   const finalize = useCallback((type, points, extra = {}) => {
@@ -389,6 +445,7 @@ export default function DrawingOverlay({
     return renderDrawing(makeDrawing(draft.type, draft.points, { id: 'draft' }), { ...ctxBase, selected: true })
   }, [draft, ctxBase])
 
+  const quickRender = quick && proj ? renderDrawing(makeDrawing('measure', [quick.a, quick.b], { id: 'quick' }), { ...ctxBase, selected: true }) : null
   const brushDraft = draft?.free ? renderDrawing(makeDrawing(draft.type, draft.points, { id: 'draft' }), { ...ctxBase, selected: false }) : null
   const selected = rendered.find(x => x.d.id === selectedId)
   const interactive = (!drawingTool && !lockAll) || eraser
@@ -404,7 +461,7 @@ export default function DrawingOverlay({
   const handleOwner = draftRender ? null : (selected && interactive && !eraser && !selected.d.locked ? selected.d : hoverPos?.d)
 
   // axis highlight (selected / being drawn) + always-on price tags
-  const hi = draftRender || (selected && !hideAll ? selected.r : null)
+  const hi = draftRender || quickRender || (selected && !hideAll ? selected.r : null)
   const sz = api.size || { w: 0, h: 0 }
   const axis = (() => {
     const priceW = Math.max(0, sz.w - w - paneX)
@@ -650,6 +707,7 @@ export default function DrawingOverlay({
         {/* in-progress drawing */}
         {draftRender && <g style={{ pointerEvents: 'none' }}>{draftRender.el}</g>}
         {brushDraft && <g style={{ pointerEvents: 'none' }}>{brushDraft.el}</g>}
+        {quickRender && <g style={{ pointerEvents: 'none' }}>{quickRender.el}</g>}
 
         {/* trading */}
         {separators}
