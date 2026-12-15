@@ -4,6 +4,8 @@ import { renderDrawing } from './DrawingShapes'
 import { fmtUsd } from '../../lib/backtest/stats'
 import { useTheme } from '../../hooks/useTheme'
 import { themeColors } from '../../lib/backtest/chartSettings'
+import { parseColor } from '../../lib/backtest/colors'
+import { Scissors } from 'lucide-react'
 
 const SL_COLOR = '#F43F5E', TP_COLOR = '#3B82F6', BUY = '#22C55E', SELL = '#F43F5E'
 const fmtP = (n, d) => Number(n).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: false })
@@ -58,6 +60,7 @@ const btnW = (label) => label.length * 6.6 + 12
 
 const AXIS_FONT = '"Trebuchet MS", Roboto, -apple-system, sans-serif'
 const OPEN_SETTINGS = 'bt-open-drawing-settings'
+const CUT = '#8B5CF6'                 // replay "select bar" line (the app accent)
 
 /** Price label on the right scale (selection highlight, line price tags, crosshair while drawing). */
 const PriceTag = ({ x, w, y, text, bg, color = '#fff', icon }) => (
@@ -92,7 +95,7 @@ export default function DrawingOverlay({
   drawings, onDrawingsChange, selectedId, onSelect,
   tool, onToolChange, stayInDrawing, magnet, lockAll, hideAll, emoji,
   onZoom, trading, ticket, onTicketChange, svgRef, forwardWheelTo,
-  cs, levels, tzFmt, spec, lockedTime, onPlus, onCrosshair,
+  cs, levels, tzFmt, spec, lockedTime, onPlus, onCrosshair, selecting = false,
 }) {
   const { isDark } = useTheme()
   const th = themeColors(isDark)
@@ -104,7 +107,10 @@ export default function DrawingOverlay({
   const [draft, setDraftState] = useState(null)
   const draftRef = useRef(null)
   const setDraft = (d) => { draftRef.current = d; setDraftState(d) }
-  const [hover, setHover] = useState(null)
+  const [, setHover] = useState(null)
+  const [cross, setCross] = useState(null)                 // pointer in pane pixels while it is over the chart (drives the crosshair)
+  const geom = useRef({ w: 0, h: 0 })
+  geom.current = { w, h }
   const [hoverId, setHoverId] = useState(null)
   const [zoomBox, setZoomBox] = useState(null)
   const [tradeDrag, setTradeDrag] = useState(null)          // { id, key, price }
@@ -150,6 +156,30 @@ export default function DrawingOverlay({
     })
     return () => { off(); if (raf) cancelAnimationFrame(raf) }
   }, [onCrosshair])
+
+  // ── crosshair pointer ──────────────────────────────────────────────────
+  // Tracked on the whole chart box (capture phase), not on the chart's canvas: the pointer keeps being followed over
+  // drawings, over empty space beyond the last candle and under the legend, so the crosshair never drops out.
+  const ready = !!(w && h)
+  useEffect(() => {
+    const svg = svgRef.current, host = svg?.parentElement
+    if (!host) return undefined
+    let raf = 0, pending = null
+    const put = (v) => { pending = v; if (!raf) raf = requestAnimationFrame(() => { raf = 0; setCross(pending) }) }
+    const move = (e) => {
+      if (e.pointerType === 'touch') { put(null); return }
+      const r = svg.getBoundingClientRect()
+      const x = e.clientX - r.left, y = e.clientY - r.top
+      const { w: pw, h: ph } = geom.current
+      const onUi = e.target?.closest?.('[data-bt-ui],[data-bt-popover],button,input,textarea,select')
+      put(!onUi && x >= 0 && y >= 0 && x <= pw && y <= ph ? { x, y } : null)
+    }
+    const leave = () => put(null)
+    host.addEventListener('pointermove', move, true)
+    host.addEventListener('pointerleave', leave)
+    return () => { host.removeEventListener('pointermove', move, true); host.removeEventListener('pointerleave', leave); if (raf) cancelAnimationFrame(raf) }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready])
 
   // ── Escape cancels a half-drawn shape · Enter finishes a path / polyline ─
   useEffect(() => {
@@ -363,9 +393,9 @@ export default function DrawingOverlay({
   const selected = rendered.find(x => x.d.id === selectedId)
   const interactive = (!drawingTool && !lockAll) || eraser
 
-  // a long / short position also shows its (faint) handles while the pointer is on it, as TradingView does
+  // EVERY drawing shows its (faint) anchor handles while the pointer is on it, as TradingView does — not just long / short
   const hoverPos = !draftRender && interactive && !eraser && hoverId && hoverId !== selectedId
-    ? rendered.find(x => x.d.id === hoverId && (x.d.type === 'long' || x.d.type === 'short') && !x.d.locked) : null
+    ? rendered.find(x => x.d.id === hoverId && x.d.type !== 'alert' && !x.d.locked && x.r.handles?.length) : null
   // handles: the draft shows only the points already placed; a selected drawing shows all of them
   const handleSet = draftRender
     ? draftRender.handles.filter(hd => typeof hd.idx === 'number' && hd.idx < draft.points.length - 1)
@@ -543,16 +573,52 @@ export default function DrawingOverlay({
   })() : null
 
 
-  // crosshair while a drawing tool is active ------------------------------
-  const crossM = drawingTool && hover && !zoomBox && proj ? proj.toMarket(hover, { magnet }) : null
-  const crosshair = drawingTool && hover && !zoomBox && (() => {
-    const y = crossM ? yOf(crossM.price) : hover.y
-    const x = crossM ? proj.timeToX(crossM.time) : hover.x
-    if (x == null || y == null) return null
+  // crosshair ---------------------------------------------------------------
+  // TradingView's: a 1px dashed line pair (5 on / 6 off) that is always there while the pointer is over the chart. The
+  // vertical line sits on the centre of the bar under the pointer (also in the empty space after the last candle),
+  // the horizontal one follows the pointer — or snaps to the candle's O / H / L / C while a drawing tool and magnet are on.
+  const bgLum = (() => { const c = parseColor(chartBg); return c ? (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) / 255 : 0 })()
+  const crossColor = cs.canvas.crosshair.color || (bgLum > 0.6 ? '#4A4A4A' : '#9598A1')
+  const crossDash = { solid: undefined, dashed: '5 6', dotted: '1 3' }[cs.canvas.crosshair.style] ?? '5 6'
+  const crossInfo = (() => {
+    if (!cross || !proj || zoomBox) return null
+    const snap = proj.snapX(cross.x)
+    if (selecting) {                                                   // replay "select bar": only the vertical cut line
+      const x = snap ? proj.timeToX(snap.time) : cross.x
+      return x == null ? null : { mode: 'cut', x, y: cross.y, time: snap?.time ?? null }
+    }
+    let x = null, y = null, time = null, price = null
+    if (drawingTool) {
+      const m = proj.toMarket(cross, { magnet })
+      if (m) { time = m.time; price = m.price; x = proj.timeToX(m.time); y = yOf(m.price) }
+    }
+    if (x == null || y == null) {
+      time = snap?.time ?? proj.xToTime(cross.x)
+      x = snap ? proj.timeToX(snap.time) : cross.x
+      y = cross.y
+      price = proj.yToPrice(y)
+    }
+    return x == null || y == null ? null : { mode: 'cross', x, y, time, price }
+  })()
+  const crosshair = crossInfo && (() => {
+    const cx = Math.round(crossInfo.x) + 0.5, cy = Math.round(crossInfo.y) + 0.5
+    if (crossInfo.mode === 'cut') {
+      return (
+        <g style={{ pointerEvents: 'none' }}>
+          <rect x={cx} y={0} width={Math.max(0, w - cx)} height={h} fill="rgba(0,0,0,0.28)" />
+          <line x1={cx} y1={0} x2={cx} y2={h} stroke={CUT} strokeWidth={1.5} />
+          <g transform={`translate(${cx + 14},${Math.min(Math.max(crossInfo.y, 16), h - 16)})`}>
+            <rect x={-1} y={-12} width={86} height={24} rx={4} fill={CUT} />
+            <Scissors x={5} y={-7} size={14} color="#fff" strokeWidth={2} />
+            <text x={24} y={0} dominantBaseline="central" fontSize={11.5} fontWeight={600} fill="#fff" fontFamily={AXIS_FONT}>Select bar</text>
+          </g>
+        </g>
+      )
+    }
     return (
-      <g style={{ pointerEvents: 'none' }}>
-        <line x1={0} y1={y} x2={w} y2={y} stroke={th.crosshair} strokeDasharray="3 4" />
-        <line x1={x} y1={0} x2={x} y2={h} stroke={th.crosshair} strokeDasharray="3 4" />
+      <g style={{ pointerEvents: 'none' }} shapeRendering="crispEdges">
+        <line x1={0} y1={cy} x2={w} y2={cy} stroke={crossColor} strokeWidth={1} strokeDasharray={crossDash} />
+        <line x1={cx} y1={0} x2={cx} y2={h} stroke={crossColor} strokeWidth={1} strokeDasharray={crossDash} />
       </g>
     )
   })()
@@ -663,9 +729,9 @@ export default function DrawingOverlay({
             }
             return out
           })()}
-          {drawingTool && hover && !zoomBox && crossM && (<>
-            <PriceTag x={w} w={axis.priceW} y={yClamp(proj.priceToY(crossM.price) ?? hover.y)} text={Number(crossM.price).toFixed(digits)} bg={th.crossLabel} icon />
-            {axis.timeH > 0 && <TimeTag x={proj.timeToX(crossM.time) ?? hover.x} y={axis.timeY} h={axis.timeH} paneW={w} text={tzFmt.crosshair(crossM.time, tfSecs)} bg={th.crossLabel} />}
+          {crossInfo && (<>
+            {crossInfo.mode === 'cross' && crossInfo.price != null && <PriceTag x={w} w={axis.priceW} y={yClamp(crossInfo.y)} text={Number(crossInfo.price).toFixed(digits)} bg={th.crossLabel} />}
+            {axis.timeH > 0 && crossInfo.time != null && <TimeTag x={crossInfo.x} y={axis.timeY} h={axis.timeH} paneW={w} text={tzFmt.crosshair(crossInfo.time, tfSecs)} bg={crossInfo.mode === 'cut' ? CUT : th.crossLabel} />}
           </>)}
         </svg>
       )}

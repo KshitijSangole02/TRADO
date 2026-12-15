@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, Link } from 'react-router-dom'
-import toast from 'react-hot-toast'
+import toast, { Toaster } from 'react-hot-toast'
 import {
   ArrowLeft, Undo2, Redo2, Camera, Maximize2, Minimize2, Settings, Activity, RotateCcw, AlertTriangle,
   Copy, ClipboardPaste, BellPlus, TrendingUp, TrendingDown, PlusSquare, Table, ListTree, Lock, Unlock, Trash2, Layers, Crosshair,
-  Pause, CheckCircle2, ChevronDown, ArrowLeftRight, BarChart3, History, Globe, SkipBack, SkipForward,
+  Pause, CheckCircle2, ChevronDown, ArrowLeftRight, BarChart3, History, Globe, SkipBack, SkipForward, Rewind,
 } from 'lucide-react'
 import PageWrapper from '../../components/layout/PageWrapper'
 import PairIcon from '../../components/ui/PairIcon'
@@ -40,17 +40,22 @@ import { DEFAULT_RECENT_EMOJI } from '../../lib/backtest/emojiData'
 import { mergeSettings, clone, symbolDescription } from '../../lib/backtest/chartSettings'
 import { makeTimeFormatter } from '../../lib/backtest/timefmt'
 import { TOOLS, cloneDrawing, makeDrawing } from '../../lib/backtest/drawings'
+import { PREFS_EVENT, hydratePrefs, readPref, rememberStyle, writePref } from '../../lib/backtest/prefs'
+import DefaultToast from '../../components/notifications/DefaultToast'
 
-const BASE_TICK_MS = 400
-
-/** useState that survives reloads (preferences only — never anything about trades). */
+/**
+ * useState that survives reloads (preferences only — never anything about trades). The chart customisations are also
+ * mirrored to the user's account (see lib/backtest/prefs) so they are kept for good, on every device; they re-read
+ * themselves when the account's copy arrives and when they are reset (MT5 account disconnected).
+ */
 function useStored(key, initial) {
-  const [v, setV] = useState(() => {
-    try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : initial } catch { return initial }
-  })
-  const set = useCallback((next) => {
-    setV(next)
-    try { localStorage.setItem(key, JSON.stringify(next)) } catch { /* private mode */ }
+  const [v, setV] = useState(() => readPref(key, initial))
+  const set = useCallback((next) => { setV(next); writePref(key, next) }, [key])
+  useEffect(() => {
+    const reread = () => setV(readPref(key, initial))
+    window.addEventListener(PREFS_EVENT, reread)
+    return () => window.removeEventListener(PREFS_EVENT, reread)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
   return [v, set]
 }
@@ -197,6 +202,7 @@ export default function BacktestWorkspace() {
   const { id } = useParams()
   const navigate = useNavigate()
   const { user } = useAuth()
+  useEffect(() => { if (user?.id) hydratePrefs(user.id) }, [user?.id])      // the chart customisations saved on the account
 
   // ── load state ─────────────────────────────────────────────────────────
   const [session, setSession] = useState(null)
@@ -532,7 +538,7 @@ export default function BacktestWorkspace() {
   // play loop
   useEffect(() => {
     if (!playing) return
-    const t = setInterval(() => advance(1), Math.max(45, BASE_TICK_MS / speed))
+    const t = setInterval(() => advance(1), Math.max(45, 1000 / speed))      // `speed` = updates per second, like TradingView
     return () => clearInterval(t)
   }, [playing, speed, advance])
 
@@ -720,7 +726,12 @@ export default function BacktestWorkspace() {
   }
 
   const selected = drawings.find(d => d.id === selectedId) || null
-  const updateDrawing = (d) => changeDrawings(drawings.map(x => (x.id === d.id ? d : x)), true)
+  const updateDrawing = (d) => {
+    // the next drawing of this tool starts with the look the user just gave this one (TradingView does the same)
+    const before = drawings.find(x => x.id === d.id)
+    if (before && JSON.stringify(before.style) !== JSON.stringify(d.style)) rememberStyle(d.type, d.style)
+    changeDrawings(drawings.map(x => (x.id === d.id ? d : x)), true)
+  }
   const deleteSelected = () => { if (selected) { changeDrawings(drawings.filter(d => d.id !== selected.id), true); setSelectedId(null) } }
   const duplicateSelected = () => {
     if (!selected) return
@@ -891,6 +902,12 @@ export default function BacktestWorkspace() {
     document.addEventListener('fullscreenchange', h)
     return () => document.removeEventListener('fullscreenchange', h)
   }, [])
+  /** TradingView's Replay button: opening it starts "Select bar" (trim the chart at a candle); pressing it again closes replay. */
+  const closeReplay = () => { setPlaying(false); setSelecting(false); setReplayOpen(false) }
+  const toggleReplay = () => {
+    if (replayOpen) { closeReplay(); return }
+    setReplayOpen(true); setPlaying(false); setSelecting(true)
+  }
   const toggleFullscreen = () => {
     if (document.fullscreenElement) document.exitFullscreen()
     else rootRef.current?.requestFullscreen?.()
@@ -1020,7 +1037,7 @@ export default function BacktestWorkspace() {
               <span style={{ color: 'var(--text-muted)' }}>P&L <b className="tabular-nums ml-1" style={{ color: clr(acct.equity - (Number(session?.start_balance) || 0)) }}>{fmtUsd(acct.equity - (Number(session?.start_balance) || 0), { sign: true })}</b></span>
             </div>
             <div className="flex items-center gap-1">
-              <TopBtn title="Show / hide the replay controls" onClick={() => setReplayOpen(!replayOpen)} active={replayOpen}><History size={14} /> Replay</TopBtn>
+              <TopBtn title="Show / hide the replay controls" onClick={toggleReplay} active={replayOpen}><History size={14} /> Replay</TopBtn>
               <MarketSessionsMenu now={now} startSec={startSec} endSec={endSec} tzFmt={tzFmt} is24h={timeFormat === '24h'} onJump={seekTo} />
             </div>
           </div>
@@ -1043,6 +1060,7 @@ export default function BacktestWorkspace() {
             <TimeframeMenu value={tf} onChange={changeTf} baseTf={baseTf} favorites={favTfs} onFavorites={setFavTfs} recentCustom={customTfs} onRecentCustom={setCustomTfs} />
             <div className="w-px h-5 mx-1 flex-shrink-0" style={{ background: 'var(--border-subtle)' }} />
             <TopBtn onClick={() => setShowIndicators(true)} active={indicators.length > 0}><Activity size={15} /> Indicators{indicators.length ? ` (${indicators.length})` : ''}</TopBtn>
+            <TopBtn title={replayOpen ? 'Close replay' : 'Replay — pick a bar to trim the chart, then play'} onClick={toggleReplay} active={replayOpen}><Rewind size={15} /> Replay</TopBtn>
             <TopBtn title="Undo (Ctrl+Z)" onClick={undo} disabled={!history.current.past.length}><Undo2 size={15} /></TopBtn>
             <TopBtn title="Redo (Ctrl+Y)" onClick={redo} disabled={!history.current.future.length}><Redo2 size={15} /></TopBtn>
           </div>
@@ -1075,7 +1093,7 @@ export default function BacktestWorkspace() {
                                   ticket={ticket} onTicketChange={(p) => setTicket(t => (t ? { ...t, ...p } : t))}
                                   svgRef={svgRef} forwardWheelTo={forwardWheel}
                                   cs={cs} levels={levels} tzFmt={tzFmt} spec={spec} lockedTime={lockedTime}
-                                  onCrosshair={crossHook} onPlus={(x, y, price) => setCtx({ x, y, price, time: now, mini: true })} />
+                                  selecting={selecting} onCrosshair={crossHook} onPlus={(x, y, price) => setCtx({ x, y, price, time: now, mini: true })} />
                   <StatusLine cs={cs} symbol={session?.symbol || ''} description={description} tfLabel={tfLabel(tf)} spec={spec} digits={digits}
                               getBars={capi.getBars} version={capi.version} onCrosshair={crossHook} quote={candle ? quote : null}
                               marketOpen={candle ? isMarketOpen(spec, now) : true} clockSecs={now}
@@ -1113,7 +1131,8 @@ export default function BacktestWorkspace() {
 
             {replayOpen && (
               <ReplayBar clock={clock} playing={playing} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onNext={() => { setPlaying(false); next() }}
-                         speed={speed} onSpeed={setSpeed} selecting={selecting} onSelectBar={() => setSelecting(s => !s)}
+                         speed={speed} onSpeed={setSpeed} selecting={selecting} onSelectBar={() => { setPlaying(false); setSelecting(s => !s) }}
+                         onClose={closeReplay}
                          onJump={(v) => seekTo(new Date(v).getTime() / 1000)} onSeekFrac={seekFrac} progress={prog} atEnd={atEnd}
                          minDate={candle ? toInput(now) : undefined} maxDate={endSec ? toInput(endSec) : undefined} />
             )}
@@ -1155,8 +1174,12 @@ export default function BacktestWorkspace() {
         </div>
 
         <AccountBar equity={acct.equity} balance={acct.balance} unrealized={acct.floating} netPnl={stats.netPnl} />
-      </div>
 
+      {/* Everything below is rendered INSIDE the workspace root: while the chart is fullscreen the browser shows only that
+          element, so a dialog placed outside it (as these were) simply never appeared. */}
+      {fullscreen && (
+        <Toaster position="top-right" toastOptions={{ duration: 3000 }}>{(t) => <DefaultToast t={t} />}</Toaster>
+      )}
       {settingsOpen && (
         <ChartSettingsDialog settings={settings} appHour12={timeFormat !== '24h'} templates={settingsTemplates}
                              onPreview={(d) => setPreview(d)}
@@ -1181,6 +1204,7 @@ export default function BacktestWorkspace() {
         <DrawingSettingsDialog drawing={settingsFor} digits={digits} onClose={() => setSettingsFor(null)}
                                onApply={(d) => { updateDrawing(d); setSettingsFor(null) }} />
       )}
+      </div>
     </PageWrapper>
   )
 }

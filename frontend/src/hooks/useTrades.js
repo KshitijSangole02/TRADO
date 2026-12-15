@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabaseClient'
 import { generateTrades, generateSyncTrades } from '../lib/tradeSeeder'
 import { useAccounts } from './useAccounts'
 import toast from 'react-hot-toast'
+import { resetPrefs } from '../lib/backtest/prefs'
 
 const BACKEND = import.meta.env.VITE_BACKEND_URL || 'http://localhost:4000'
 
@@ -417,6 +418,9 @@ export function useTrades(userId) {
       await supabase.from('broker_accounts').delete().eq('id', id)
     }
     await fetchAll()
+    // The backtest chart keeps the user's customisation for good — until the MT5 account is disconnected, which puts it
+    // back to the defaults (this browser and the saved copy on the account).
+    resetPrefs(userId)
     toast.success('Account disconnected')
   }
 

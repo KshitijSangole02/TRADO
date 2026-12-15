@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { usePortalRoot } from '../../lib/backtest/portal'
+import { readPref, writePref } from '../../lib/backtest/prefs'
 import { Bold, ChevronDown, Copy, Ellipsis, Italic, Lock, Unlock, PaintBucket, Pencil, Trash2, Type, X } from 'lucide-react'
 import Popover from './Popover'
 import { Check2, LineStyleSelect, TvColorPicker, TvSelect, Field, Section } from './SettingsControls'
@@ -27,6 +29,7 @@ let lastBarPos = null              // the bar remembers where the user dragged i
 
 function Tip({ text, children }) {
   const ref = useRef(null)
+  const root = usePortalRoot()
   const [pos, setPos] = useState(null)
   const timer = useRef(0)
   useEffect(() => () => window.clearTimeout(timer.current), [])
@@ -35,10 +38,10 @@ function Tip({ text, children }) {
          onPointerEnter={() => { timer.current = window.setTimeout(() => { const r = ref.current?.getBoundingClientRect(); if (r) setPos({ x: r.left + r.width / 2, y: r.bottom + 9 }) }, 300) }}
          onPointerLeave={() => { window.clearTimeout(timer.current); setPos(null) }} onPointerDown={() => { window.clearTimeout(timer.current); setPos(null) }}>
       {children}
-      {pos && createPortal(
+      {pos && root && createPortal(
         <div className="fixed z-[200] pointer-events-none px-2.5 py-1.5 rounded-md text-[12px] whitespace-nowrap"
              style={{ left: pos.x, top: pos.y, transform: 'translateX(-50%)', background: '#2A2E39', color: '#fff', boxShadow: '0 4px 14px rgba(0,0,0,0.5)' }}>{text}</div>,
-        document.body,
+        root,
       )}
     </div>
   )
@@ -257,8 +260,8 @@ const toLocalInput = (secs) => {
 const fromLocalInput = (v) => Math.floor(new Date(v).getTime() / 1000)
 
 const TPL_KEY = 'trado_bt_drawing_templates'
-const loadTpl = () => { try { return JSON.parse(localStorage.getItem(TPL_KEY)) || {} } catch { return {} } }
-const saveTpl = (all) => { try { localStorage.setItem(TPL_KEY, JSON.stringify(all)) } catch { /* storage unavailable */ } }
+const loadTpl = () => readPref(TPL_KEY, {}) || {}
+const saveTpl = (all) => writePref(TPL_KEY, all)       // synced to the account, so a saved default follows the user everywhere
 
 function tabsFor(t) {
   if (POSITIONS.has(t)) return ['Inputs', 'Style', 'Visibility']

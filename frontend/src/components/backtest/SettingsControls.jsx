@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Check, ChevronDown, Plus } from 'lucide-react'
 import Popover from './Popover'
 import { buildPalette, toCss, colorHex, colorAlpha, CHECKER } from '../../lib/backtest/colors'
+import { readPref, writePref } from '../../lib/backtest/prefs'
 
 // Opacity slider look (white thumb on a thin track). Injected once so no global stylesheet needs to change.
 if (typeof document !== 'undefined' && !document.getElementById('bt-range-styles')) {
@@ -156,7 +157,7 @@ export function NumBox({ value, onChange, min = 0, max = 999, unit, width = 76 }
 
 // ── colour picker ────────────────────────────────────────────────────────
 const CUSTOM_KEY = 'trado_bt_custom_colors'
-const loadCustom = () => { try { return JSON.parse(localStorage.getItem(CUSTOM_KEY)) || [] } catch { return [] } }
+const loadCustom = () => readPref(CUSTOM_KEY, []) || []
 const PAL = buildPalette()
 
 export function TvColorPicker({ value, onChange, opacity = true }) {
@@ -171,7 +172,7 @@ export function TvColorPicker({ value, onChange, opacity = true }) {
   const addCustom = (h) => {
     const next = [h, ...custom.filter(c => c.toLowerCase() !== h.toLowerCase())].slice(0, 9)
     setCustom(next)
-    try { localStorage.setItem(CUSTOM_KEY, JSON.stringify(next)) } catch { /* ignore */ }
+    writePref(CUSTOM_KEY, next)           // synced to the account
     pick(h)
   }
   const Sw = ({ c }) => {

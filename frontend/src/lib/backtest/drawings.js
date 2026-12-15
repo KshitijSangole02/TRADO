@@ -10,6 +10,7 @@
 
 import { parseTf } from './aggregate'
 import { pnlUsd } from './specs'
+import { stickyStyleFor } from './prefs'
 
 export const DASHES = { solid: undefined, dashed: '8 5', dotted: '2 4' }
 
@@ -130,8 +131,12 @@ export const EMOJIS = ['🚀', '📈', '📉', '🎯', '⚠️', '✅', '❌', '
 let _n = 0
 export const newId = () => `dr_${Date.now().toString(36)}${(++_n).toString(36)}${Math.random().toString(36).slice(2, 5)}`
 
+/**
+ * A new drawing starts with the look the user last gave that tool (TradingView does the same), on top of the
+ * tool's saved default — so a rectangle you recoloured is still that colour when you place the next one.
+ */
 export function makeDrawing(type, points, extra = {}) {
-  return { id: newId(), type, points, style: defaultStyleFor(type), locked: false, visible: true, ...extra }
+  return { id: newId(), type, points, style: { ...defaultStyleFor(type), ...stickyStyleFor(type) }, locked: false, visible: true, ...extra }
 }
 
 /**
