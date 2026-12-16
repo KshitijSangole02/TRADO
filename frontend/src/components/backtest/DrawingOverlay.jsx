@@ -130,7 +130,9 @@ export default function DrawingOverlay({
   const quickRef = useRef(null)
   const setQuick = (q) => { quickRef.current = q; setQuickState(q) }
   const live = useRef({})
-  live.current = { tool, proj, lockAll, hideAll, eraser: tool === 'eraser' }
+  live.current = { tool, proj, lockAll, hideAll, magnet, eraser: tool === 'eraser' }
+  const lastLocal = useRef(null)                       // last pointer position over the chart (pane pixels)
+  const [shiftDown, setShiftDown] = useState(false)
   const [cross, setCross] = useState(null)                 // pointer in pane pixels while it is over the chart (drives the crosshair)
   const geom = useRef({ w: 0, h: 0 })
   geom.current = { w, h }
@@ -254,6 +256,26 @@ export default function DrawingOverlay({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready])
 
+  // ── Shift pressed / released: the line being drawn re-snaps at once, without waiting for the mouse to move (as in TradingView) ──
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== 'Shift') return
+      const down = e.type === 'keydown'
+      setShiftDown(down)
+      const L = live.current, d = draftRef.current, p = lastLocal.current
+      if (!d || !p || !L.proj || d.free || d.poly || d.points.length < 2) return
+      const m = L.proj.toMarket(p, { magnet: L.magnet })
+      if (!m) return
+      setDraft({ ...d, points: [...d.points.slice(0, -1), L.shifted(d.type, d.points[d.points.length - 2], m, down)] })
+    }
+    const off = () => setShiftDown(false)
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('keyup', onKey)
+    window.addEventListener('blur', off)
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKey); window.removeEventListener('blur', off) }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   // ── Escape cancels a half-drawn shape · Enter finishes a path / polyline ─
   useEffect(() => {
     const onKey = (e) => {
@@ -314,6 +336,8 @@ export default function DrawingOverlay({
     return q
   }
 
+  live.current.shifted = shifted
+
   const onCapDown = (e) => {
     if (e.button !== 0 || !proj) return
     e.preventDefault(); e.stopPropagation()
@@ -351,6 +375,7 @@ export default function DrawingOverlay({
   const onCapMove = (e) => {
     if (!proj) return
     const p = local(e)
+    lastLocal.current = p
     setHover(p)
     if (zoomBox) { setZoomBox(z => ({ ...z, x1: p.x, y1: p.y })); return }
     const d = draftRef.current
@@ -699,6 +724,11 @@ export default function DrawingOverlay({
     if (selecting) {                                                   // replay "select bar": only the vertical cut line
       const x = snap ? proj.timeToX(snap.time) : cross.x
       return x == null ? null : { mode: 'cut', x, y: cross.y, time: snap?.time ?? null }
+    }
+    // while a Shift-constrained line is being drawn the crosshair sits on the line's (snapped) end, not on the raw mouse
+    if (shiftDown && draft && !draft.free && !draft.poly && draft.points.length >= 2 && (SHIFT_LINES.has(draft.type) || SHIFT_SQUARE.has(draft.type))) {
+      const q = draft.points[draft.points.length - 1], qx = proj.timeToX(q.time), qy = yOf(q.price)
+      if (qx != null && qy != null) return { mode: 'cross', x: qx, y: qy, time: q.time, price: q.price }
     }
     let x = null, y = null, time = null, price = null
     if (drawingTool) {
