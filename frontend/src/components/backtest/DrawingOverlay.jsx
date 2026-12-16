@@ -10,28 +10,43 @@ import { Scissors } from 'lucide-react'
 const SL_COLOR = '#F43F5E', TP_COLOR = '#3B82F6', BUY = '#22C55E', SELL = '#F43F5E'
 const fmtP = (n, d) => Number(n).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: false })
 
-/** Where a chip sits: left / center / right in the pane. Shared so extra buttons can line up beside it. */
-function chipBox(text, closable, align, paneW) {
-  const w = text.length * 6.9 + 18 + (closable ? 24 : 0)
+/** Width of a segmented trade tag: [ LABEL | value | ✕ ]. Shared so extra buttons can line up beside it. */
+const segW = (label, value, closable) => ({ lw: label.length * 7.2 + 16, vw: value ? value.length * 6.9 + 16 : 0, cw: closable ? 22 : 0 })
+function chipBox(parts, closable, align, paneW) {
+  const [label, value = ''] = Array.isArray(parts) ? parts : [parts, '']
+  const { lw, vw, cw } = segW(label, value, closable)
+  const w = lw + vw + cw
   const x = align === 'left' ? 10 : align === 'center' ? (paneW - w) / 2 : paneW - 10 - w
   return { x, w, right: x + w }
 }
 
-/** A clickable / draggable tag sitting on a trade line. */
-function TradeChip({ paneW, align = 'right', y, text, color, onClose, onDragStart, cursor = 'ns-resize', textColor = '#fff', title }) {
-  const { x, w, right } = chipBox(text, !!onClose, align, paneW)
-  const h = 22
+/**
+ * A tag sitting on a trade line, built like TradingView's order tags: a solid LABEL block, the value in an outlined block
+ * in the same colour, and (when it can be removed) a light ✕ block on the end.
+ */
+function TradeChip({ paneW, align = 'right', y, label, value = '', color, onClose, onDragStart, cursor = 'ns-resize', title }) {
+  const { x, right } = chipBox([label, value], !!onClose, align, paneW)
+  const { lw, vw, cw } = segW(label, value, !!onClose)
+  const h = 22, top = y - h / 2, r = 3
+  const left = (px, wd) => `M${px + r},${top} h${wd - r} v${h} h${-(wd - r)} a${r},${r} 0 0 1 ${-r},${-r} v${-(h - 2 * r)} a${r},${r} 0 0 1 ${r},${-r} z`
   return (
     <g>
       <g style={{ pointerEvents: 'all', cursor }} onPointerDown={onDragStart}>
         <title>{title}</title>
-        <rect x={x} y={y - h / 2} width={w} height={h} rx={4} fill={color} />
-        <text x={x + 9} y={y} dominantBaseline="central" fontSize={11.5} fontWeight={700} fill={textColor}>{text}</text>
+        <path d={left(x, lw)} fill={color} />
+        <text x={x + lw / 2} y={y} textAnchor="middle" dominantBaseline="central" fontSize={11.5} fontWeight={700} fill="#fff">{label}</text>
+        {vw > 0 && <>
+          <rect x={x + lw} y={top + 0.5} width={vw} height={h - 1} fill="#15161B" fillOpacity={0.92} stroke={color} strokeWidth={1} strokeOpacity={0.9}
+                rx={!onClose ? r : 0} />
+          <rect x={x + lw} y={top + 0.5} width={vw} height={h - 1} fill={color} fillOpacity={0.14} rx={!onClose ? r : 0} />
+          <text x={x + lw + vw / 2} y={y} textAnchor="middle" dominantBaseline="central" fontSize={11.5} fontWeight={600} fill={color}>{value}</text>
+        </>}
       </g>
       {onClose && (
         <g style={{ pointerEvents: 'all', cursor: 'pointer' }} onPointerDown={(e) => { e.stopPropagation(); onClose() }}>
-          <rect x={right - 22} y={y - h / 2 + 3} width={18} height={h - 6} rx={3} fill="rgba(0,0,0,0.28)" />
-          <path d={`M${right - 16},${y - 3.2} l6.4,6.4 M${right - 9.6},${y - 3.2} l-6.4,6.4`} stroke="#fff" strokeWidth={1.6} strokeLinecap="round" />
+          <title>{title?.includes('✕') ? title : 'Remove'}</title>
+          <rect x={right - cw} y={top + 0.5} width={cw} height={h - 1} rx={r} fill="#C7D3EA" stroke="#5B8DEF" strokeWidth={1} />
+          <path d={`M${right - cw / 2 - 3.4},${y - 3.4} l6.8,6.8 M${right - cw / 2 + 3.4},${y - 3.4} l-6.8,6.8`} stroke="#3A6FD8" strokeWidth={1.6} strokeLinecap="round" />
         </g>
       )}
     </g>
@@ -60,6 +75,8 @@ const btnW = (label) => label.length * 6.6 + 12
 
 const AXIS_FONT = '"Trebuchet MS", Roboto, -apple-system, sans-serif'
 const OPEN_SETTINGS = 'bt-open-drawing-settings'
+const SHIFT_LINES = new Set(['trendline', 'ray', 'info', 'extended', 'arrow', 'fib', 'measure'])     // Shift → multiples of 45°
+const SHIFT_SQUARE = new Set(['rect', 'ellipse'])                                                    // Shift → square / circle
 const CUT = '#8B5CF6'                 // replay "select bar" line (the app accent)
 
 /** Price label on the right scale (selection highlight, line price tags, crosshair while drawing). */
@@ -274,6 +291,29 @@ export default function DrawingOverlay({
     return simplifyPx(pxs, 1.1).map(i => pts[i])
   }
 
+  /**
+   * Hold Shift while drawing or dragging a point and the line snaps to the nearest multiple of 45° (horizontal, vertical or
+   * diagonal) measured on screen — TradingView's rule for the trend line, ray, info line, extended line, arrow and fib; the
+   * rectangle and ellipse become a square / circle. `anchor` is the point that stays put, `m` where the pointer is.
+   */
+  const shifted = (type, anchor, m, shiftKey) => {
+    if (!shiftKey || !m || !anchor || !proj || !(SHIFT_LINES.has(type) || SHIFT_SQUARE.has(type))) return m
+    const a = proj.toPx(anchor), p = proj.toPx(m)
+    if (!a || !p) return m
+    const dx = p.x - a.x, dy = p.y - a.y
+    if (SHIFT_SQUARE.has(type)) {
+      const sz2 = Math.max(Math.abs(dx), Math.abs(dy))
+      return proj.toMarket({ x: a.x + (dx < 0 ? -sz2 : sz2), y: a.y + (dy < 0 ? -sz2 : sz2) }, { magnet: false }) || m
+    }
+    const k = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)), th = k * Math.PI / 4
+    const len = dx * Math.cos(th) + dy * Math.sin(th)
+    const q = proj.toMarket({ x: a.x + len * Math.cos(th), y: a.y + len * Math.sin(th) }, { magnet: false }) || m
+    const kk = ((k % 4) + 4) % 4
+    if (kk === 0) return { ...q, price: anchor.price }          // exactly level: the same price, not "almost"
+    if (kk === 2) return { ...q, time: anchor.time }            // exactly vertical: the same bar
+    return q
+  }
+
   const onCapDown = (e) => {
     if (e.button !== 0 || !proj) return
     e.preventDefault(); e.stopPropagation()
@@ -303,7 +343,7 @@ export default function DrawingOverlay({
 
     const d = draftRef.current
     if (!d) { setDraft({ type: tool, points: [m, m], downPx: p, moved: false }); return }
-    const pts = [...d.points.slice(0, -1), m]
+    const pts = [...d.points.slice(0, -1), shifted(tool, d.points[d.points.length - 2], m, e.shiftKey)]
     if (pts.length === spec.points) finalize(tool, pts)
     else setDraft({ ...d, points: [...pts, m], downPx: p, moved: false })
   }
@@ -325,7 +365,7 @@ export default function DrawingOverlay({
     }
     if (d.poly) { setDraft({ ...d, points: [...d.points.slice(0, -1), m] }); return }
     const moved = d.moved || Math.hypot(d.downPx.x - p.x, d.downPx.y - p.y) > 5
-    setDraft({ ...d, points: [...d.points.slice(0, -1), m], moved })
+    setDraft({ ...d, points: [...d.points.slice(0, -1), shifted(d.type, d.points[d.points.length - 2], m, e.shiftKey)], moved })
   }
 
   const onCapUp = (e) => {
@@ -344,7 +384,7 @@ export default function DrawingOverlay({
     // press-drag-release finishes the point that was being dragged
     if (d.moved && d.points.length === 2) {
       const spec = TOOLS[d.type]
-      const m = proj.toMarket(local(e), { magnet })
+      const m = shifted(d.type, d.points[0], proj.toMarket(local(e), { magnet }), e.shiftKey)
       const pts = [d.points[0], m || d.points[1]]
       if (spec.points === 2) finalize(d.type, pts)
       else setDraft({ ...d, points: [...pts, m || d.points[1]], moved: false })
@@ -391,7 +431,9 @@ export default function DrawingOverlay({
       const edge = c && proj.toMarket({ x: c.x + r, y: c.y })
       pts = [g.orig[0], edge || g.orig[1]]
     } else {
-      pts = applyHandle({ type: g.type, points: g.orig }, g.idx, m, tfSecs)
+      // Shift on an end point of a two-point shape keeps the 45° rule against the OTHER end
+      const other = g.kind === 'handle' && g.orig.length === 2 && (g.idx === 0 || g.idx === 1) ? g.orig[1 - g.idx] : null
+      pts = applyHandle({ type: g.type, points: g.orig }, g.idx, other ? shifted(g.type, other, m, e.shiftKey) : m, tfSecs)
     }
     g.changed = true
     latest.current = drawingsRef.current.map(d => (d.id === g.id ? { ...d, points: pts } : d))
@@ -461,7 +503,10 @@ export default function DrawingOverlay({
   const handleOwner = draftRender ? null : (selected && interactive && !eraser && !selected.d.locked ? selected.d : hoverPos?.d)
 
   // axis highlight (selected / being drawn) + always-on price tags
+  // the axes light up for the selected drawing — and for a long / short position while the pointer is on it (blue price and time
+  // bands plus the entry / target / stop price tags)
   const hi = draftRender || quickRender || (selected && !hideAll ? selected.r : null)
+    || (!hideAll && hoverPos && (hoverPos.d.type === 'long' || hoverPos.d.type === 'short') ? hoverPos.r : null)
   const sz = api.size || { w: 0, h: 0 }
   const axis = (() => {
     const priceW = Math.max(0, sz.w - w - paneX)
@@ -486,9 +531,9 @@ export default function DrawingOverlay({
     const dragTp = tradeDrag?.id === pos.id && tradeDrag.key === 'tp' ? tradeDrag.price : pos.tp
     const ySl = dragSl != null ? yOf(dragSl) : null, yTp = dragTp != null ? yOf(dragTp) : null
     const pnl = trading.pnlOf(pos)
-    const label = `${pos.side === 'buy' ? 'Buy' : 'Sell'} ${pos.lots}   ${fmtUsd(pnl, { sign: true })}`
-    const box = chipBox(label, true, align, w)
-    const bracket = (price) => `   ${fmtUsd(trading.projectPnl(pos, price), { sign: true })}`
+    const label = `${pos.side === 'buy' ? 'Buy' : 'Sell'} ${pos.lots}`, pnlTxt = fmtUsd(pnl, { sign: true })
+    const box = chipBox([label, pnlTxt], true, align, w)
+    const bracket = (price) => `  ${fmtUsd(trading.projectPnl(pos, price), { sign: true })}`
     const reverseLabel = 'Reverse'
     return (
       <g key={pos.id} className="bt-trade">
@@ -496,16 +541,16 @@ export default function DrawingOverlay({
         {ySl != null && <>
           <line x1={x0} y1={ySl} x2={w} y2={ySl} stroke={SL_COLOR} strokeWidth={1} strokeDasharray="3 4" style={{ pointerEvents: 'none' }} />
           <line x1={x0} y1={ySl} x2={w} y2={ySl} stroke="transparent" strokeWidth={10} style={{ pointerEvents: 'stroke', cursor: 'ns-resize' }} onPointerDown={(e) => beginTradeDrag(e, pos.id, 'sl', 'pos')} />
-          <TradeChip paneW={w} align={align} y={ySl} color={SL_COLOR} text={`SL ${fmtP(dragSl, digits)}${bracket(dragSl)}`}
-                     onDragStart={(e) => beginTradeDrag(e, pos.id, 'sl', 'pos')} onClose={() => trading.onModifyPosition(pos.id, { sl: null })} title="Drag to move the stop loss" />
+          <TradeChip paneW={w} align={align} y={ySl} color={SL_COLOR} label="SL" value={`${fmtP(dragSl, digits)}${bracket(dragSl)}`}
+                     onDragStart={(e) => beginTradeDrag(e, pos.id, 'sl', 'pos')} onClose={() => trading.onModifyPosition(pos.id, { sl: null })} title="Drag to move the stop loss · ✕ to remove it" />
         </>}
         {yTp != null && <>
           <line x1={x0} y1={yTp} x2={w} y2={yTp} stroke={TP_COLOR} strokeWidth={1} strokeDasharray="3 4" style={{ pointerEvents: 'none' }} />
           <line x1={x0} y1={yTp} x2={w} y2={yTp} stroke="transparent" strokeWidth={10} style={{ pointerEvents: 'stroke', cursor: 'ns-resize' }} onPointerDown={(e) => beginTradeDrag(e, pos.id, 'tp', 'pos')} />
-          <TradeChip paneW={w} align={align} y={yTp} color={TP_COLOR} text={`TP ${fmtP(dragTp, digits)}${bracket(dragTp)}`}
-                     onDragStart={(e) => beginTradeDrag(e, pos.id, 'tp', 'pos')} onClose={() => trading.onModifyPosition(pos.id, { tp: null })} title="Drag to move the take profit" />
+          <TradeChip paneW={w} align={align} y={yTp} color={TP_COLOR} label="TP" value={`${fmtP(dragTp, digits)}${bracket(dragTp)}`}
+                     onDragStart={(e) => beginTradeDrag(e, pos.id, 'tp', 'pos')} onClose={() => trading.onModifyPosition(pos.id, { tp: null })} title="Drag to move the take profit · ✕ to remove it" />
         </>}
-        <TradeChip paneW={w} align={align} y={yE} color={col} text={label} cursor="default" onClose={() => trading.onClosePosition(pos.id)} title="Close this position" />
+        <TradeChip paneW={w} align={align} y={yE} color={col} label={label} value={pnlTxt} cursor="default" onClose={() => trading.onClosePosition(pos.id)} title="Close this position · ✕" />
         {(() => {
           let cursorX = box.x
           const out = []
@@ -527,7 +572,7 @@ export default function DrawingOverlay({
       <g key={o.id} className="bt-trade">
         <line x1={x0} y1={y} x2={w} y2={y} stroke={col} strokeWidth={1} strokeDasharray="2 5" style={{ pointerEvents: 'none' }} />
         <line x1={x0} y1={y} x2={w} y2={y} stroke="transparent" strokeWidth={10} style={{ pointerEvents: 'stroke', cursor: 'ns-resize' }} onPointerDown={(e) => beginTradeDrag(e, o.id, 'price', 'order')} />
-        <TradeChip paneW={w} align={align} y={y} color={col} text={`${o.side === 'buy' ? 'Buy' : 'Sell'} ${o.type} ${o.lots}  @ ${fmtP(price, digits)}`}
+        <TradeChip paneW={w} align={align} y={y} color={col} label={`${o.side === 'buy' ? 'Buy' : 'Sell'} ${o.type} ${o.lots}`} value={fmtP(price, digits)}
                    onDragStart={(e) => beginTradeDrag(e, o.id, 'price', 'order')} onClose={() => trading.onCancelOrder(o.id)} title="Drag to move · ✕ to cancel" />
         {o.sl != null && yOf(o.sl) != null && <line x1={x0} y1={yOf(o.sl)} x2={w} y2={yOf(o.sl)} stroke={SL_COLOR} strokeWidth={1} strokeDasharray="2 6" opacity={0.6} style={{ pointerEvents: 'none' }} />}
         {o.tp != null && yOf(o.tp) != null && <line x1={x0} y1={yOf(o.tp)} x2={w} y2={yOf(o.tp)} stroke={TP_COLOR} strokeWidth={1} strokeDasharray="2 6" opacity={0.6} style={{ pointerEvents: 'none' }} />}
@@ -554,8 +599,8 @@ export default function DrawingOverlay({
         <g key={key}>
           <line x1={0} y1={y} x2={w} y2={y} stroke={col} strokeWidth={1.2} strokeDasharray="6 4" style={{ pointerEvents: 'none' }} />
           <line x1={0} y1={y} x2={w} y2={y} stroke="transparent" strokeWidth={10} style={{ pointerEvents: 'stroke', cursor: 'ns-resize' }} onPointerDown={(e) => beginTradeDrag(e, 'ticket', key, 'ticket')} />
-          <TradeChip paneW={w} align={align} y={y} color={col} text={`${key.toUpperCase()} ${fmtP(price, digits)}   ${fmtUsd(pnl, { sign: true })}`}
-                     onDragStart={(e) => beginTradeDrag(e, 'ticket', key, 'ticket')} title="Drag to adjust" />
+          <TradeChip paneW={w} align={align} y={y} color={col} label={key.toUpperCase()} value={`${fmtP(price, digits)}  ${fmtUsd(pnl, { sign: true })}`}
+                     onDragStart={(e) => beginTradeDrag(e, 'ticket', key, 'ticket')} onClose={onTicketChange ? () => onTicketChange({ [key]: null }) : undefined} title="Drag to adjust · ✕ to remove it" />
         </g>
       )
     })
@@ -566,7 +611,7 @@ export default function DrawingOverlay({
         <line x1={0} y1={yE} x2={w} y2={yE} stroke={entryCol} strokeWidth={pending ? 1.2 : 1} strokeDasharray={pending ? '6 4' : '1 4'} style={{ pointerEvents: 'none' }} />
         {pending && <line x1={0} y1={yE} x2={w} y2={yE} stroke="transparent" strokeWidth={10} style={{ pointerEvents: 'stroke', cursor: 'ns-resize' }} onPointerDown={(e) => beginTradeDrag(e, 'ticket', 'price', 'ticket')} />}
         <TradeChip paneW={w} align={align} y={yE} color={entryCol} cursor={pending ? 'ns-resize' : 'default'}
-                   text={`${side}${pending ? ` ${ticket.orderType}` : ''} ${ticket.lots || '—'} @ ${fmtP(entry, digits)}`}
+                   label={`${side}${pending ? ` ${ticket.orderType}` : ''} ${ticket.lots || '—'}`} value={fmtP(entry, digits)}
                    onDragStart={pending ? (e) => beginTradeDrag(e, 'ticket', 'price', 'ticket') : undefined} title={pending ? 'Drag to move the entry price' : undefined} />
         {lines}
       </g>
