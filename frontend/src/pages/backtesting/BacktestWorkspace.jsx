@@ -4,7 +4,7 @@ import toast, { Toaster } from 'react-hot-toast'
 import {
   ArrowLeft, Undo2, Redo2, Camera, Maximize2, Minimize2, Settings, Activity, RotateCcw, AlertTriangle,
   Copy, ClipboardPaste, BellPlus, TrendingUp, TrendingDown, PlusSquare, Table, ListTree, Lock, Unlock, Trash2, Layers, Crosshair,
-  Pause, CheckCircle2, ChevronDown, ArrowLeftRight, BarChart3, History, Globe, SkipBack, SkipForward, Rewind,
+  Pause, CheckCircle2, ChevronDown, ArrowLeftRight, BarChart3, History, Globe, SkipBack, SkipForward, Rewind, Eye, EyeOff, FileClock,
 } from 'lucide-react'
 import PageWrapper from '../../components/layout/PageWrapper'
 import PairIcon from '../../components/ui/PairIcon'
@@ -39,7 +39,7 @@ import {
 import { DEFAULT_RECENT_EMOJI } from '../../lib/backtest/emojiData'
 import { mergeSettings, clone, symbolDescription } from '../../lib/backtest/chartSettings'
 import { makeTimeFormatter } from '../../lib/backtest/timefmt'
-import { TOOLS, cloneDrawing, makeDrawing } from '../../lib/backtest/drawings'
+import { TOOLS, cloneDrawing, defaultStyleFor, makeDrawing } from '../../lib/backtest/drawings'
 import { PREFS_EVENT, hydratePrefs, readPref, rememberStyle, writePref } from '../../lib/backtest/prefs'
 import DefaultToast from '../../components/notifications/DefaultToast'
 
@@ -801,6 +801,69 @@ export default function BacktestWorkspace() {
     toast.success(`Applied “${t.name}”`, { duration: 1800 })
   }
 
+  /** Z-order: the drawings array is the stack (last = on top). Same four commands as TradingView's "Visual order". */
+  const moveOrder = (id, mode) => {
+    const arr = [...drawings]
+    const i = arr.findIndex(x => x.id === id)
+    if (i < 0) return
+    const [d] = arr.splice(i, 1)
+    const j = mode === 'front' ? arr.length : mode === 'back' ? 0 : mode === 'forward' ? Math.min(arr.length, i + 1) : Math.max(0, i - 1)
+    arr.splice(j, 0, d)
+    changeDrawings(arr, true)
+  }
+  const patchDrawing = (d, patch) => changeDrawings(drawings.map(x => (x.id === d.id ? { ...x, ...patch } : x)), true)
+  /** Long ⇄ Short: the same entry and width, target and stop mirrored around the entry. */
+  const reverseDrawing = (d) => {
+    const [e, t, sl] = d.points
+    const mirror = (p) => ({ ...p, price: 2 * e.price - p.price })
+    changeDrawings(drawings.map(x => (x.id === d.id ? { ...x, type: d.type === 'long' ? 'short' : 'long', points: [e, mirror(t), mirror(sl)] } : x)), true)
+  }
+  const TPL_KEY = 'trado_bt_drawing_templates'
+  const drawingMenu = (d, m) => {
+    const spec = TOOLS[d.type] || {}
+    const name = (spec.label || d.type).toLowerCase()
+    const isPos = d.type === 'long' || d.type === 'short'
+    const entryPrice = d.points?.[0]?.price ?? m.price
+    const items = []
+    if (d.type !== 'alert') items.push({ label: `Add alert on ${isPos ? `${d.type} position` : name}…`, icon: BellPlus, onClick: () => addAlert(entryPrice) })
+    items.push(
+      { label: 'Settings…', icon: Settings, onClick: () => setSettingsFor(d) },
+      {
+        label: 'Template',
+        children: [
+          { label: 'Save as default', onClick: () => { const all = readPref(TPL_KEY, {}) || {}; all[d.type] = { ...d.style }; writePref(TPL_KEY, all); toast.success(`Saved as the default ${name}`, { duration: 1500 }) } },
+          { label: 'Apply default', onClick: () => { const saved = (readPref(TPL_KEY, {}) || {})[d.type]; patchDrawing(d, { style: { ...defaultStyleFor(d.type), ...(saved || {}) } }) } },
+          { label: 'Reset settings', onClick: () => patchDrawing(d, { style: defaultStyleFor(d.type) }) },
+        ],
+      },
+      {
+        label: 'Visual order', icon: Layers,
+        children: [
+          { label: 'Bring to front', onClick: () => moveOrder(d.id, 'front') },
+          { label: 'Bring forward', onClick: () => moveOrder(d.id, 'forward') },
+          { label: 'Send backward', onClick: () => moveOrder(d.id, 'backward') },
+          { label: 'Send to back', onClick: () => moveOrder(d.id, 'back') },
+        ],
+      },
+      { label: 'Visibility on intervals', icon: FileClock, onClick: () => setSettingsFor(d) },
+      { label: 'Object tree', icon: ListTree, onClick: () => setTreeOpen(true) },
+      { type: 'sep' },
+    )
+    if (isPos) items.push({ label: `Create limit order…`, icon: PlusSquare, onClick: () => addOrderAt(entryPrice) }, { type: 'sep' })
+    items.push(
+      { label: 'Clone', shortcut: 'Ctrl + Drag', icon: Copy, onClick: duplicateSelected },
+      { label: 'Copy', shortcut: 'Ctrl + C', icon: ClipboardPaste, onClick: copyDrawing },
+    )
+    if (isPos) items.push({ label: 'Reverse', icon: ArrowLeftRight, onClick: () => reverseDrawing(d) })
+    items.push(
+      { type: 'sep' },
+      { label: d.locked ? 'Unlock' : 'Lock', icon: d.locked ? Unlock : Lock, onClick: () => patchDrawing(d, { locked: !d.locked }) },
+      { label: 'Hide', icon: EyeOff, onClick: () => { patchDrawing(d, { visible: false }); setSelectedId(null) } },
+      { label: 'Remove', shortcut: 'Del', icon: Trash2, danger: true, onClick: () => { changeDrawings(drawings.filter(x => x.id !== d.id), true); setSelectedId(null) } },
+    )
+    return items
+  }
+
   const buildMenu = (m) => {
     const lots = orderRef.current?.getLots()
     const lot = lots ? `${lots} ` : ''
@@ -812,17 +875,12 @@ export default function BacktestWorkspace() {
       { label: `Add order on ${session.symbol} at ${fmtPx(m.price)}…`, shortcut: 'Shift + T', icon: PlusSquare, onClick: () => addOrderAt(m.price) },
     ]
     if (m.mini) return trade
+    if (m.drawingId) {
+      const d = drawings.find(x => x.id === m.drawingId)
+      if (d) return drawingMenu(d, m)
+    }
     const nDraw = drawings.filter(d => d.type !== 'alert').length
     const items = []
-    if (m.drawingId) {
-      items.push(
-        { label: 'Settings…', icon: Settings, onClick: () => setSettingsFor(drawings.find(d => d.id === m.drawingId)) },
-        { label: 'Clone', icon: Copy, onClick: duplicateSelected },
-        { label: 'Copy', shortcut: 'Ctrl + C', icon: Copy, onClick: copyDrawing },
-        { label: 'Remove', icon: Trash2, danger: true, onClick: deleteSelected },
-        { type: 'sep' },
-      )
-    }
     items.push(
       { label: 'Reset chart view', shortcut: 'Alt + R', icon: RotateCcw, onClick: () => chartRef.current?.fit() },
       { type: 'sep' },
