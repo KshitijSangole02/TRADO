@@ -265,24 +265,32 @@ export function measureInfo(p0, p1, tfSecs, barsBetween) {
  * lots sized so a stop-out risks `riskPct`% of `accountSize`, the USD at stake at the target / stop, and live open P&L.
  */
 /**
- * Has price already reached the stop or the target? Looks at every candle after the one the position starts on (TradingView does
- * the same: once a level is touched the position is closed and its P&L stops moving). When one candle touched both levels it is
- * not known which came first — the stop is assumed, the cautious choice.
+ * What has this position actually done on the candles revealed so far?
+ *  - entered: price has traded at the entry price, on the entry candle or later (a position drawn in empty space to the right of
+ *    the last candle, or with its entry above / below where price has been, has not started — it has no profit or loss yet)
+ *  - exit: after entering, a later candle touched the stop or the target → the position is closed and its P&L stops moving.
+ *    When one candle touched both levels the order is unknown — the stop is assumed, the cautious choice.
+ * `bars` are the candles of the chart's timeframe; `tfSecs` is their length.
  */
-export function findPositionExit(d, bars) {
-  if (!bars?.length || !d.points?.[2]) return null
+export function tracePosition(d, bars, tfSecs = 0) {
+  const none = { entered: false, exit: null }
+  if (!bars?.length || !d.points?.[2]) return none
   const [p0, pT, pS] = d.points, long = d.type === 'long'
   let lo = 0, hi = bars.length
-  while (lo < hi) { const mid = (lo + hi) >> 1; if (bars[mid].time > p0.time) hi = mid; else lo = mid + 1 }
-  for (let i = lo; i < bars.length; i++) {
-    const b = bars[i]
-    if (long ? b.low <= pS.price : b.high >= pS.price) return { kind: 'stop', price: pS.price, time: b.time }
-    if (long ? b.high >= pT.price : b.low <= pT.price) return { kind: 'target', price: pT.price, time: b.time }
+  const from = p0.time - Math.max(0, tfSecs)               // the candle that contains the entry time is the first one that counts
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (bars[mid].time > from) hi = mid; else lo = mid + 1 }
+  let i = lo
+  while (i < bars.length && !(bars[i].low <= p0.price && p0.price <= bars[i].high)) i++
+  if (i >= bars.length) return none
+  for (let j = i + 1; j < bars.length; j++) {
+    const b = bars[j]
+    if (long ? b.low <= pS.price : b.high >= pS.price) return { entered: true, fillTime: bars[i].time, exit: { kind: 'stop', price: pS.price, time: b.time } }
+    if (long ? b.high >= pT.price : b.low <= pT.price) return { entered: true, fillTime: bars[i].time, exit: { kind: 'target', price: pT.price, time: b.time } }
   }
-  return null
+  return { entered: true, fillTime: bars[i].time, exit: null }
 }
 
-export function positionInfo(d, spec, lastPrice, bars) {
+export function positionInfo(d, spec, lastPrice, bars, tfSecs) {
   const s = styleOf(d)
   const [p0, pT, pS] = d.points
   const long = d.type === 'long'
@@ -295,16 +303,18 @@ export function positionInfo(d, spec, lastPrice, bars) {
   const lots = perLot > 0 ? Math.max(spec.minLot || 0.01, Math.round((riskUsd / perLot) / (spec.lotStep || 0.01)) * (spec.lotStep || 0.01)) : 0
   const cash = (dist) => (spec && lots ? Math.abs(pnlUsd(spec, lots, dist, p0.price)) : 0)
   const last = Number.isFinite(lastPrice) ? lastPrice : null
-  const open = last != null && spec && lots ? pnlUsd(spec, lots, long ? last - p0.price : p0.price - last, last) : 0
-  const exit = findPositionExit(d, bars)
+  // `bars` not given (older callers) → treat the position as running; given → it only runs once price has traded at its entry
+  const trace = bars === undefined ? { entered: true, exit: null } : tracePosition(d, bars, tfSecs)
+  const open = trace.entered && last != null && spec && lots ? pnlUsd(spec, lots, long ? last - p0.price : p0.price - last, last) : 0
+  const exit = trace.exit
   const rewardUsd = cash(reward), riskUsdAtStop = cash(risk)
   const pnl = exit ? (exit.kind === 'target' ? rewardUsd : -riskUsdAtStop) : open          // frozen at the level once it is hit
   return {
-    long, reward, risk, rr, lots, riskUsd, exit, closed: !!exit, pnl,
+    long, reward, risk, rr, lots, riskUsd, exit, closed: !!exit, entered: trace.entered, pnl,
     rewardPct: p0.price ? (reward / p0.price) * 100 : 0,
     riskPct: p0.price ? (risk / p0.price) * 100 : 0,
     rewardPips: pip ? reward / pip : null, riskPips: pip ? risk / pip : null,
-    rewardUsd, riskUsdAtStop, open, hasLast: last != null,
+    rewardUsd, riskUsdAtStop, open, hasLast: last != null && trace.entered,
     entry: p0.price, target: pT.price, stop: pS.price,
   }
 }
