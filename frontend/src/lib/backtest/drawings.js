@@ -100,7 +100,7 @@ export const DEFAULT_STYLE = {
 export function defaultStyleFor(type) {
   const s = { ...DEFAULT_STYLE }
   if (type === 'long' || type === 'short') Object.assign(s, {
-    color: '#9598A1', fill: GREEN, stopFill: RED, fillOpacity: 0.2, width: 1, textColor: '#FFFFFF',
+    color: '#9598A1', fill: GREEN, stopFill: RED, fillOpacity: 0.2, width: 1, textColor: '#000000',
     accountSize: 10000, riskPct: 1, alwaysStats: false, compact: false, priceLabels: true,
   })
   if (type === 'rect' || type === 'ellipse' || type === 'circle' || type === 'triangle') Object.assign(s, { width: 1, bold: false, italic: false, vAlign: 'middle', hAlign: 'center' })
@@ -264,7 +264,25 @@ export function measureInfo(p0, p1, tfSecs, barsBetween) {
  * Everything the Long / Short box prints, in the instrument's own money terms:
  * lots sized so a stop-out risks `riskPct`% of `accountSize`, the USD at stake at the target / stop, and live open P&L.
  */
-export function positionInfo(d, spec, lastPrice) {
+/**
+ * Has price already reached the stop or the target? Looks at every candle after the one the position starts on (TradingView does
+ * the same: once a level is touched the position is closed and its P&L stops moving). When one candle touched both levels it is
+ * not known which came first — the stop is assumed, the cautious choice.
+ */
+export function findPositionExit(d, bars) {
+  if (!bars?.length || !d.points?.[2]) return null
+  const [p0, pT, pS] = d.points, long = d.type === 'long'
+  let lo = 0, hi = bars.length
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (bars[mid].time > p0.time) hi = mid; else lo = mid + 1 }
+  for (let i = lo; i < bars.length; i++) {
+    const b = bars[i]
+    if (long ? b.low <= pS.price : b.high >= pS.price) return { kind: 'stop', price: pS.price, time: b.time }
+    if (long ? b.high >= pT.price : b.low <= pT.price) return { kind: 'target', price: pT.price, time: b.time }
+  }
+  return null
+}
+
+export function positionInfo(d, spec, lastPrice, bars) {
   const s = styleOf(d)
   const [p0, pT, pS] = d.points
   const long = d.type === 'long'
@@ -278,12 +296,15 @@ export function positionInfo(d, spec, lastPrice) {
   const cash = (dist) => (spec && lots ? Math.abs(pnlUsd(spec, lots, dist, p0.price)) : 0)
   const last = Number.isFinite(lastPrice) ? lastPrice : null
   const open = last != null && spec && lots ? pnlUsd(spec, lots, long ? last - p0.price : p0.price - last, last) : 0
+  const exit = findPositionExit(d, bars)
+  const rewardUsd = cash(reward), riskUsdAtStop = cash(risk)
+  const pnl = exit ? (exit.kind === 'target' ? rewardUsd : -riskUsdAtStop) : open          // frozen at the level once it is hit
   return {
-    long, reward, risk, rr, lots, riskUsd,
+    long, reward, risk, rr, lots, riskUsd, exit, closed: !!exit, pnl,
     rewardPct: p0.price ? (reward / p0.price) * 100 : 0,
     riskPct: p0.price ? (risk / p0.price) * 100 : 0,
     rewardPips: pip ? reward / pip : null, riskPips: pip ? risk / pip : null,
-    rewardUsd: cash(reward), riskUsdAtStop: cash(risk), open, hasLast: last != null,
+    rewardUsd, riskUsdAtStop, open, hasLast: last != null,
     entry: p0.price, target: pT.price, stop: pS.price,
   }
 }
