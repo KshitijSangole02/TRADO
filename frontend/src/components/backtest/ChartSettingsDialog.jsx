@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { X, CandlestickChart, AlignLeft, TrendingUp, Pencil, AlarmClock, CalendarDays, ChevronDown, Trash2 } from 'lucide-react'
+import { X, CandlestickChart, AlignLeft, TrendingUp, Pencil, CalendarDays, ChevronDown, Trash2 } from 'lucide-react'
 import Popover from './Popover'
 import { Section, Field, Check2, TvSelect, MultiSelect, LineStyleSelect, NumBox, Swatch } from './SettingsControls'
 import { useTheme } from '../../hooks/useTheme'
@@ -11,7 +11,7 @@ import {
 const TABS = [
   { id: 'symbol', label: 'Symbol', icon: CandlestickChart }, { id: 'status', label: 'Status line', icon: AlignLeft },
   { id: 'scales', label: 'Scales and lines', icon: TrendingUp }, { id: 'canvas', label: 'Canvas', icon: Pencil },
-  { id: 'alerts', label: 'Alerts', icon: AlarmClock }, { id: 'events', label: 'Events', icon: CalendarDays },
+  { id: 'events', label: 'Events', icon: CalendarDays },
 ]
 const THEMES = [{ id: 'dark', label: 'Dark' }, { id: 'light', label: 'Light' }]
 const BG_TYPES = [{ id: 'solid', label: 'Solid' }, { id: 'gradient', label: 'Gradient' }]
@@ -77,7 +77,7 @@ export default function ChartSettingsDialog({ settings, onPreview, onApply, onCa
     setDraft(next); onPreview(next)
   }
   const replace = (next) => { setDraft(next); onPreview(next) }
-  const S = draft.symbol, ST = draft.status, SC = draft.scales, C = draft.canvas, A = draft.alerts, E = draft.events
+  const S = draft.symbol, ST = draft.status, SC = draft.scales, C = draft.canvas, E = draft.events
   const hoursNow = SC.hours ?? (appHour12 ? '12' : '24')
   const dateOptions = DATE_FORMATS.map(o => ({ ...o, label: SC.dayOfWeek ? `Mon ${o.label}` : o.label }))
   const candleUp = S.body.on ? S.body.up : S.borders.up
@@ -242,13 +242,6 @@ export default function ChartSettingsDialog({ settings, onPreview, onApply, onCa
                 <Field label="Right"><NumBox value={C.margins.right} min={0} max={100} unit="bars" onChange={(right) => update('canvas', { margins: { ...C.margins, right } })} /></Field>
               </Section>
             </>)}
-
-            {/* ── Alerts ── */}
-            {tab === 'alerts' && (
-              <Section title="Alerts">
-                <Check2 checked={A.lines} onChange={(v) => update('alerts', { lines: v })} label="Alert lines" />
-              </Section>
-            )}
 
             {/* ── Events ── */}
             {tab === 'events' && (

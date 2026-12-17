@@ -3,7 +3,7 @@ import { useNavigate, useParams, Link } from 'react-router-dom'
 import toast, { Toaster } from 'react-hot-toast'
 import {
   ArrowLeft, Undo2, Redo2, Camera, Maximize2, Minimize2, Settings, Activity, RotateCcw, AlertTriangle,
-  Copy, ClipboardPaste, BellPlus, TrendingUp, TrendingDown, PlusSquare, Table, ListTree, Lock, Unlock, Trash2, Layers, Crosshair,
+  Copy, ClipboardPaste, TrendingUp, TrendingDown, PlusSquare, Table, ListTree, Lock, Unlock, Trash2, Layers, Crosshair,
   Pause, CheckCircle2, ChevronDown, ArrowLeftRight, BarChart3, History, Globe, SkipBack, SkipForward, Rewind, Eye, EyeOff, FileClock,
 } from 'lucide-react'
 import PageWrapper from '../../components/layout/PageWrapper'
@@ -397,10 +397,10 @@ export default function BacktestWorkspace() {
 
         idxCache.current = new Map()
         engineRef.current = st; countRef.current = initial
-        history.current = { past: [], future: [], committed: row.drawings || [] }
+        history.current = { past: [], future: [], committed: (row.drawings || []).filter(d => d.type !== 'alert') }
         doneRef.current = row.status === 'completed'; doneAt.current = { count: initial, engine: st }; setManualDone(doneRef.current)
         setSession({ ...row, base_tf: BASE_TF }); setData({ ...d, more }); setEngine(st); setCount(initial)
-        setDrawings(row.drawings || []); setIndicators(row.indicators || [])
+        setDrawings((row.drawings || []).filter(d => d.type !== 'alert')); setIndicators(row.indicators || [])
         setTf(isValidTf(row.chart_tf) ? row.chart_tf : '15m')
         setPhase('ready')
 
@@ -470,7 +470,6 @@ export default function BacktestWorkspace() {
     api.saveTrades(user.id, id, trades).catch(() => toast.error('A closed trade could not be synced — it will retry on the next save.'))
   }, [id, user])
 
-  const alertToast = useCallback((m) => toast(m, { icon: '🔔', duration: 5000 }), [])
 
   const announce = useCallback((events) => {
     const closed = []
@@ -509,26 +508,13 @@ export default function BacktestWorkspace() {
     schedule()
     if (events.length) announce(events)
 
-    // price alerts fire when a revealed candle touches their level
-    const live = drawingsLive.current.filter(d => d.type === 'alert' && d.active !== false)
-    if (live.length) {
-      const hit = new Map()
-      for (let i = cur; i < target; i++) {
-        const c = base[i]
-        for (const a of live) if (!hit.has(a.id) && c.low <= a.points[0].price && a.points[0].price <= c.high) hit.set(a.id, c.time + baseSecs)
-      }
-      if (hit.size) {
-        changeDrawingsRef.current(drawingsLive.current.map(d => (hit.has(d.id) ? { ...d, active: false, triggeredAt: hit.get(d.id) } : d)), true)
-        for (const id of hit.keys()) { const a = live.find(x => x.id === id); alertToast(`Alert: ${session.symbol} reached ${a.points[0].price.toFixed(digits)}`) }
-      }
-    }
     if (target >= endCount) {
       setPlaying(false)
       if (moreRef.current) toast('Loading the next candles… press play again in a moment.', { icon: '⏳' })
       else toast('You reached the end of the session range.', { icon: '🏁' })
     }
     return target - cur
-  }, [base, endCount, spec, baseSecs, schedule, announce, alertToast, session?.symbol, digits])
+  }, [base, endCount, spec, baseSecs, schedule, announce])
 
   const next = useCallback(() => {
     if (!idx) return
@@ -549,11 +535,6 @@ export default function BacktestWorkspace() {
     engineRef.current = result.state
     countRef.current = target
     setEngine(result.state); setCount(target)
-    // alerts that fired after T are armed again
-    const dr = drawingsLive.current
-    if (dr.some(d => d.type === 'alert' && d.active === false && d.triggeredAt > T)) {
-      changeDrawingsRef.current(dr.map(d => (d.type === 'alert' && d.active === false && d.triggeredAt > T ? { ...d, active: true, triggeredAt: null } : d)), true)
-    }
     schedule()
     if (result.removedKeys.length) api.deleteTradesByKeys(id, result.removedKeys).catch(() => toast.error('Could not remove the undone trades from your saved session.'))
     const u = result.summary
@@ -774,12 +755,6 @@ export default function BacktestWorkspace() {
   const copyPrice = async (price) => {
     try { await navigator.clipboard.writeText(fmtPx(price)); toast.success(`Copied ${fmtPx(price)}`) } catch { toast.error('Couldn’t copy — the browser blocked clipboard access.') }
   }
-  const addAlert = (price) => {
-    if (!candle || price == null) return
-    const d = makeDrawing('alert', [{ time: now, price: Number(fmtPx(price)) }], { active: true })
-    changeDrawings([...drawings, d], true)
-    toast.success(`Alert set at ${fmtPx(price)}`, { duration: 2500 })
-  }
   const copyDrawing = () => { if (selected) { clipRef.current = JSON.parse(JSON.stringify(selected)); toast.success('Drawing copied', { duration: 1500 }) } }
   const pasteDrawing = (at) => {
     const src = clipRef.current
@@ -825,7 +800,6 @@ export default function BacktestWorkspace() {
     const isPos = d.type === 'long' || d.type === 'short'
     const entryPrice = d.points?.[0]?.price ?? m.price
     const items = []
-    if (d.type !== 'alert') items.push({ label: `Add alert on ${isPos ? `${d.type} position` : name}…`, icon: BellPlus, onClick: () => addAlert(entryPrice) })
     items.push(
       { label: 'Settings…', icon: Settings, onClick: () => setSettingsFor(d) },
       {
@@ -869,7 +843,6 @@ export default function BacktestWorkspace() {
     const lot = lots ? `${lots} ` : ''
     const buyType = orderKind('buy', m.price), sellType = orderKind('sell', m.price)
     const trade = [
-      { label: `Add alert on ${session.symbol} at ${fmtPx(m.price)}`, shortcut: 'Alt + A', icon: BellPlus, onClick: () => addAlert(m.price) },
       { label: `Buy ${lot}${session.symbol} @ ${fmtPx(m.price)} ${buyType}`, shortcut: 'Alt + Shift + B', icon: TrendingUp, onClick: () => tradeAt('buy', m.price) },
       { label: `Sell ${lot}${session.symbol} @ ${fmtPx(m.price)} ${sellType}`, shortcut: 'Alt + Shift + S', icon: TrendingDown, onClick: () => tradeAt('sell', m.price) },
       { label: `Add order on ${session.symbol} at ${fmtPx(m.price)}…`, shortcut: 'Shift + T', icon: PlusSquare, onClick: () => addOrderAt(m.price) },
@@ -879,7 +852,7 @@ export default function BacktestWorkspace() {
       const d = drawings.find(x => x.id === m.drawingId)
       if (d) return drawingMenu(d, m)
     }
-    const nDraw = drawings.filter(d => d.type !== 'alert').length
+    const nDraw = drawings.length
     const items = []
     items.push(
       { label: 'Reset chart view', shortcut: 'Alt + R', icon: RotateCcw, onClick: () => chartRef.current?.fit() },
@@ -932,7 +905,7 @@ export default function BacktestWorkspace() {
   const loadLayout = (l) => {
     const d = l.data || {}
     if (d.tf && tfSecsOf(d.tf) >= baseSecs) setTf(d.tf)
-    changeDrawings(d.drawings || [], true); setSelectedId(null)
+    changeDrawings((d.drawings || []).filter(x => x.type !== 'alert'), true); setSelectedId(null)
     setIndicators(d.indicators || []); if (d.settings) setSavedSettings(mergeSettings(d.settings))
     setActiveLayoutId(l.id); schedule()
   }
@@ -995,7 +968,6 @@ export default function BacktestWorkspace() {
         const code = (e.code || '').replace('Key', '')
         const px = pointerRef.current.price
         if (!e.shiftKey && code === 'R') { e.preventDefault(); chartRef.current?.fit(); return }
-        if (!e.shiftKey && code === 'A') { e.preventDefault(); addAlert(px ?? candle?.close); return }
         if (e.shiftKey && code === 'B') { e.preventDefault(); tradeAt('buy', px ?? candle?.close); return }
         if (e.shiftKey && code === 'S') { e.preventDefault(); tradeAt('sell', px ?? candle?.close); return }
         const combo = `${e.shiftKey ? 'shift+' : ''}${code}`.toLowerCase()

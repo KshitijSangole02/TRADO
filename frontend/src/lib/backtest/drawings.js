@@ -45,7 +45,6 @@ export const TOOLS = {
   text:      { label: 'Text',               points: 1, kind: 'text' },
   emoji:     { label: 'Emoji',              points: 1, kind: 'emoji' },
   eraser:    { label: 'Eraser',             points: 1, kind: 'eraser' },   // click a drawing to delete it
-  alert:     { label: 'Alert',              points: 1, kind: 'alert' },   // created from the right-click menu, not a toolbar tool
 }
 
 // Toolbar structure (left rail). `sections` = fly-out menu.
