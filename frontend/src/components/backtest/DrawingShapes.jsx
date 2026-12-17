@@ -267,7 +267,7 @@ export function renderDrawing(d, ctx) {
     // ── long / short position ───────────────────────────────────────────
     case 'long': case 'short': {
       if (!c) return null
-      const info = positionInfo(d, ctx.spec, ctx.lastPrice, ctx.bars)
+      const info = positionInfo(d, ctx.spec, ctx.lastPrice, ctx.bars, ctx.tfSecs)
       const x0 = a.x, x1 = Math.max(b.x, a.x + 6), yE = a.y, yT = b.y, yS = c.y
       const mx = (x0 + x1) / 2
       const green = s.fill, red = s.stopFill || RED_FALLBACK
@@ -277,7 +277,7 @@ export function renderDrawing(d, ctx) {
       // "Amount" is the account balance if that level is hit (account ± the profit / loss at it).
       const tText = `Target: ${fmt(info.reward, digits)} (${fmt(info.rewardPct, 3)}%)${info.rewardPips != null ? ` ${fmt(info.rewardPips, 1)}` : ''}${money ? `, Amount: ${Number((acct + info.rewardUsd).toFixed(2))}` : ''}`
       const sText = `Stop: ${fmt(info.risk, digits)} (${fmt(info.riskPct, 3)}%)${info.riskPips != null ? ` ${fmt(info.riskPips, 1)}` : ''}${money ? `, Amount: ${Number((acct - info.riskUsdAtStop).toFixed(2))}` : ''}`
-      const pnlLines = [`${info.closed ? 'Closed' : 'Open'} PnL: ${money && (info.hasLast || info.closed) ? fmt(info.pnl, 2) : '—'}${money ? `, Lots: ${info.lots}` : ''}`, `Risk/reward ratio: ${Number(info.rr.toFixed(2))}`]
+      const pnlLines = [`${info.closed ? 'Closed' : 'Open'} PnL: ${money ? fmt(info.entered ? info.pnl : 0, 2) : '—'}${money ? `, Lots: ${info.lots}` : ''}`, `Risk/reward ratio: ${Number(info.rr.toFixed(2))}`]
       const pnlCol = info.pnl >= 0 ? green : red
       const txt = s.textColor && s.textColor.toUpperCase() !== '#FFFFFF' ? s.textColor : '#000000'      // TradingView's labels are black on the coloured pills
       // details (and the price tags on the axis) only while the pointer is on the tool or it is selected
@@ -289,7 +289,7 @@ export function renderDrawing(d, ctx) {
       // dashed line from the entry to where the trade ended (the candle that touched the target / stop), or to the latest price while it is still open
       const lastPx = info.closed
         ? ctx.px({ time: info.exit.time, price: info.exit.price })
-        : (ctx.lastTime != null && Number.isFinite(ctx.lastPrice) && ctx.lastTime >= d.points[0].time ? ctx.px({ time: ctx.lastTime, price: ctx.lastPrice }) : null)
+        : (info.entered && ctx.lastTime != null && Number.isFinite(ctx.lastPrice) && ctx.lastTime >= d.points[0].time ? ctx.px({ time: ctx.lastTime, price: ctx.lastPrice }) : null)
       const progress = lastPx && (info.closed || (lastPx.x >= x0 && lastPx.x <= x1)) ? lastPx : null
       return {
         el: (<>
