@@ -20,7 +20,6 @@ const MEASURES = new Set(['priceRange', 'dateRange', 'measure'])
 const POLY = new Set(['path', 'polyline'])
 const POSITIONS = new Set(['long', 'short'])
 const TEXT_TYPES = new Set([...LINES, 'hline', ...BOXES, 'arrowUp', 'arrowDown'])
-const NO_SETTINGS = new Set(['alert'])
 const WIDTHS = [1, 2, 3, 4].map(n => ({ id: n, label: `${n}px` }))
 const DASH_PREVIEW = { solid: undefined, dashed: '7 4', dotted: '2 3' }
 
@@ -115,7 +114,6 @@ export default function DrawingStyleBar({ drawing, onChange, onDelete, onDuplica
   const set = (patch) => onChange({ ...drawing, style: { ...drawing.style, ...patch } })
   const setFill = (css) => set({ fill: colorHex(css), fillOpacity: colorAlpha(css), showFill: true })
   const fillCss = toCss(s.fill, s.fillOpacity)
-  const isAlert = NO_SETTINGS.has(t)
   const hasLine = LINES.has(t) || RULES.has(t) || BOXES.has(t) || POLY.has(t) || t === 'channel' || t === 'fib' || t === 'brush' || t === 'highlighter'
   const hasFill = BOXES.has(t) || t === 'channel' || t === 'polyline' || t === 'path' || t === 'fib'
   const hasText = TEXT_TYPES.has(t)
@@ -141,8 +139,8 @@ export default function DrawingStyleBar({ drawing, onChange, onDelete, onDuplica
         <svg width="10" height="16" viewBox="0 0 10 16" fill="currentColor"><circle cx="2" cy="3" r="1.1" /><circle cx="2" cy="8" r="1.1" /><circle cx="2" cy="13" r="1.1" /><circle cx="7" cy="3" r="1.1" /><circle cx="7" cy="8" r="1.1" /><circle cx="7" cy="13" r="1.1" /></svg>
       </span>
 
-      {!isAlert && <span className="px-2 text-[11.5px] font-semibold whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>{TOOLS[t]?.label}</span>}
-      {!isAlert && <Sep />}
+      {<span className="px-2 text-[11.5px] font-semibold whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>{TOOLS[t]?.label}</span>}
+      {<Sep />}
 
       {/* position tools: text / target / stop */}
       {POSITIONS.has(t) && <>
@@ -178,11 +176,11 @@ export default function DrawingStyleBar({ drawing, onChange, onDelete, onDuplica
         </MenuBtn>
       )}
 
-      {!isAlert && <Sep />}
-      {!isAlert && <FBtn tip="Settings" onClick={onSettings}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"><path d="M12 3 19.8 7.5v9L12 21l-7.8-4.5v-9z" /><circle cx="12" cy="12" r="3" /></svg></FBtn>}
-      {!isAlert && <FBtn tip={drawing.locked ? 'Unlock' : 'Lock'} active={drawing.locked} onClick={() => onChange({ ...drawing, locked: !drawing.locked })}>{drawing.locked ? <Lock size={19} strokeWidth={1.5} /> : <Unlock size={19} strokeWidth={1.5} />}</FBtn>}
+      {<Sep />}
+      {<FBtn tip="Settings" onClick={onSettings}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"><path d="M12 3 19.8 7.5v9L12 21l-7.8-4.5v-9z" /><circle cx="12" cy="12" r="3" /></svg></FBtn>}
+      {<FBtn tip={drawing.locked ? 'Unlock' : 'Lock'} active={drawing.locked} onClick={() => onChange({ ...drawing, locked: !drawing.locked })}>{drawing.locked ? <Lock size={19} strokeWidth={1.5} /> : <Unlock size={19} strokeWidth={1.5} />}</FBtn>}
       <FBtn tip="Remove (Del)" onClick={onDelete}><Trash2 size={19} strokeWidth={1.5} style={{ color: 'var(--negative-red)' }} /></FBtn>
-      {!isAlert && (
+      {(
         <MenuBtn tip="More" label={<Ellipsis size={19} strokeWidth={1.5} />}>
           {(close) => <>
             <Item onClick={() => { onDuplicate(); close() }}><Copy size={14} /> <span>Clone</span></Item>

@@ -1,7 +1,7 @@
 // ─────────────────────────────────────────────────────────────────────────
 // Backtesting — chart settings (pure).
 // One object holds every option of the Chart Settings dialog (Symbol, Status line, Scales and
-// lines, Canvas, Alerts, Events). Colours that are `null` follow the app theme (light / dark);
+// lines, Canvas, Events). Colours that are `null` follow the app theme (light / dark);
 // anything the user changes is stored.
 // ─────────────────────────────────────────────────────────────────────────
 
@@ -40,7 +40,6 @@ export const DEFAULT_SETTINGS = {
     navButtons: 'hover', paneButtons: 'hover',
     margins: { top: 10, bottom: 8, right: 10 },
   },
-  alerts: { lines: true },
   events: { sessionBreaks: false, color: BLUE, style: 'dashed' },
 }
 

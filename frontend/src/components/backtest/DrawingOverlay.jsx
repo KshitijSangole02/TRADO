@@ -441,9 +441,7 @@ export default function DrawingOverlay({
     const m = proj.toMarket(pxp, { magnet: magnet && g.kind === 'handle' })
     if (!m) return
     let pts
-    if (g.kind === 'move' && g.type === 'alert') {
-      pts = g.orig.map(p => ({ time: p.time, price: p.price + (m.price - g.m0.price) }))
-    } else if (g.kind === 'move') {
+    if (g.kind === 'move') {
       // Move by whole BARS, not by seconds: weekends / market gaps and the empty future are not the same width in
       // time as on screen, so a time shift stretched and squashed the shape (and could leave an edge between bars).
       const l = proj.snapX(pxp.x)?.logical
@@ -501,7 +499,7 @@ export default function DrawingOverlay({
   const rendered = useMemo(() => {
     if (hideAll || !proj) return []
     return drawings
-      .filter(d => d.visible !== false && visibleOnTf(d, tfKey) && (d.type !== 'alert' || (cs.alerts.lines && d.active !== false)))
+      .filter(d => d.type !== 'alert' && d.visible !== false && visibleOnTf(d, tfKey))
       .map(d => ({ d, r: renderDrawing(d, { ...ctxBase, selected: d.id === selectedId, hovered: d.id === hoverId }) }))
       .filter(x => x.r)
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -519,7 +517,7 @@ export default function DrawingOverlay({
 
   // EVERY drawing shows its (faint) anchor handles while the pointer is on it, as TradingView does — not just long / short
   const hoverPos = !draftRender && interactive && !eraser && hoverId && hoverId !== selectedId
-    ? rendered.find(x => x.d.id === hoverId && x.d.type !== 'alert' && !x.d.locked && x.r.handles?.length) : null
+    ? rendered.find(x => x.d.id === hoverId && !x.d.locked && x.r.handles?.length) : null
   // handles: the draft shows only the points already placed; a selected drawing shows all of them
   const handleSet = draftRender
     ? draftRender.handles.filter(hd => typeof hd.idx === 'number' && hd.idx < draft.points.length - 1)
@@ -703,7 +701,7 @@ export default function DrawingOverlay({
     return (
       <g style={{ pointerEvents: 'all', cursor: 'pointer' }} onPointerEnter={() => { overPlus.current = true }} onPointerLeave={() => { overPlus.current = false; setPlusPt(null) }}
          onPointerDown={(e) => { e.stopPropagation(); e.preventDefault(); onPlus(e.clientX, e.clientY, price) }}>
-        <title>Add alert or order at {fmtP(price, digits)}</title>
+        <title>Add order at {fmtP(price, digits)}</title>
         <rect x={w - 30} y={plusPt.y - 11} width={22} height={22} rx={5} fill="rgba(23,21,29,0.95)" stroke="rgba(255,255,255,0.25)" />
         <path d={`M${w - 19},${plusPt.y - 5} v10 M${w - 24},${plusPt.y} h10`} stroke="#E5E7EB" strokeWidth={1.8} strokeLinecap="round" />
       </g>
@@ -784,7 +782,7 @@ export default function DrawingOverlay({
              onDoubleClick={() => {
                if (Date.now() - finishedAt.current < 500 || eraser) return
                if (d.type === 'text') setEditing(d.id)
-               else if (d.type !== 'alert') window.dispatchEvent(new CustomEvent(OPEN_SETTINGS, { detail: { id: d.id } }))
+               else window.dispatchEvent(new CustomEvent(OPEN_SETTINGS, { detail: { id: d.id } }))
              }}>
             {r.el}
           </g>

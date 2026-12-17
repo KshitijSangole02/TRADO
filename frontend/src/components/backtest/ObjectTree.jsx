@@ -1,4 +1,4 @@
-import { X, Eye, EyeOff, Lock, Unlock, Trash2, Settings2, Activity, PenLine, Bell } from 'lucide-react'
+import { X, Eye, EyeOff, Lock, Unlock, Trash2, Settings2, Activity, PenLine } from 'lucide-react'
 import { TOOLS } from '../../lib/backtest/drawings'
 import { indicatorLabel } from '../../lib/backtest/indicators'
 
@@ -15,11 +15,11 @@ const Row = ({ selected, onClick, icon: Icon, color, title, sub, children }) => 
 )
 const Mini = ({ title, onClick, children }) => <button type="button" title={title} onClick={onClick} className="p-1.5 rounded hover:bg-white/10" style={{ color: 'var(--text-secondary)' }}>{children}</button>
 
-/** Everything on the chart in one list: indicators, drawings and alerts. */
+/** Everything on the chart in one list: indicators and drawings. */
 export default function ObjectTree({
   drawings, indicators, selectedId, digits, onSelect, onChangeDrawing, onDeleteDrawing, onToggleIndicator, onRemoveIndicator, onIndicatorSettings, onClose,
 }) {
-  const draw = drawings.filter(d => d.type !== 'alert'), alerts = drawings.filter(d => d.type === 'alert')
+  const draw = drawings
   const Head = ({ children, n }) => <p className="px-3 pt-3 pb-1 text-[10px] font-semibold tracking-wider uppercase" style={{ color: 'var(--text-muted)' }}>{children} <span className="font-normal">· {n}</span></p>
   const none = (t) => <p className="px-3 py-2 text-[12px]" style={{ color: 'var(--text-muted)' }}>{t}</p>
 
@@ -48,15 +48,6 @@ export default function ObjectTree({
                title={TOOLS[d.type]?.label || d.type} sub={d.text || d.emoji || (d.points[0] ? Number(d.points[0].price).toFixed(digits) : '')}>
             <Mini title={d.visible === false ? 'Show' : 'Hide'} onClick={() => onChangeDrawing({ ...d, visible: d.visible === false })}>{d.visible === false ? <EyeOff size={13} /> : <Eye size={13} />}</Mini>
             <Mini title={d.locked ? 'Unlock' : 'Lock'} onClick={() => onChangeDrawing({ ...d, locked: !d.locked })}>{d.locked ? <Lock size={13} /> : <Unlock size={13} />}</Mini>
-            <Mini title="Delete" onClick={() => onDeleteDrawing(d.id)}><Trash2 size={13} style={{ color: 'var(--negative-red)' }} /></Mini>
-          </Row>
-        ))}
-
-        <Head n={alerts.length}>Alerts</Head>
-        {alerts.length === 0 && none('Right-click the chart to add one.')}
-        {alerts.map(d => (
-          <Row key={d.id} icon={Bell} color={d.active === false ? '#6B7280' : '#E11D48'} selected={selectedId === d.id} onClick={() => onSelect(d.id)}
-               title={`${Number(d.points[0].price).toFixed(digits)}`} sub={d.active === false ? 'Triggered' : 'Active'}>
             <Mini title="Delete" onClick={() => onDeleteDrawing(d.id)}><Trash2 size={13} style={{ color: 'var(--negative-red)' }} /></Mini>
           </Row>
         ))}
