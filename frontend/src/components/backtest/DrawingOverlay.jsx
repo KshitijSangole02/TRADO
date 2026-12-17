@@ -109,7 +109,7 @@ const Handle = ({ h, bg, onDown, faint, onEnter, onLeave }) => {
 
 export default function DrawingOverlay({
   api, getPane, tfSecs, tfKey, digits,
-  drawings, onDrawingsChange, selectedId, onSelect,
+  drawings, onDrawingsChange, selectedId, onSelect, selectedIds, onToggleSelect,
   tool, onToolChange, stayInDrawing, magnet, lockAll, hideAll, emoji,
   onZoom, trading, ticket, onTicketChange, svgRef, forwardWheelTo,
   cs, levels, tzFmt, spec, lockedTime, onPlus, onCrosshair, selecting = false,
@@ -423,12 +423,17 @@ export default function DrawingOverlay({
   const beginDrag = (e, d, kind, idx) => {
     e.stopPropagation()
     if (eraser) { if (e.button === 0) onDrawingsChange(drawingsRef.current.filter(x => x.id !== d.id), true); return }
-    onSelect(d.id)
+    // Ctrl / Cmd + click adds the drawing to the selection or takes it out again (TradingView's multi-select)
+    if ((e.ctrlKey || e.metaKey) && kind === 'move' && e.button === 0 && !lockAll) { e.preventDefault(); onToggleSelect?.(d.id); return }
+    // pressing a drawing that is already part of a multi-selection drags the whole group
+    const inGroup = kind === 'move' && selectedIds && selectedIds.size > 1 && selectedIds.has(d.id)
+    if (!inGroup) onSelect(d.id)
     if (lockAll || d.locked || e.button !== 0 || !proj) return
     e.preventDefault()
     const m0 = proj.toMarket(local(e))
     if (!m0) return
-    dragRef.current = { id: d.id, kind, idx, m0, l0: proj.snapX(local(e).x)?.logical ?? null, orig: d.points.map(p => ({ ...p })), changed: false, type: d.type }
+    const group = inGroup ? drawingsRef.current.filter(x => selectedIds.has(x.id) && !x.locked).map(x => ({ id: x.id, orig: x.points.map(p => ({ ...p })) })) : null
+    dragRef.current = { id: d.id, kind, idx, m0, l0: proj.snapX(local(e).x)?.logical ?? null, orig: d.points.map(p => ({ ...p })), changed: false, type: d.type, group }
     latest.current = drawingsRef.current
     window.addEventListener('pointermove', onWinMove)
     window.addEventListener('pointerup', onWinUp)
@@ -446,9 +451,17 @@ export default function DrawingOverlay({
       // time as on screen, so a time shift stretched and squashed the shape (and could leave an edge between bars).
       const l = proj.snapX(pxp.x)?.logical
       const dBars = l != null && g.l0 != null ? l - g.l0 : null
-      pts = dBars == null
-        ? movePoints(g.orig, m.time - g.m0.time, m.price - g.m0.price)
-        : g.orig.map(p => ({ time: proj.shiftTime(p.time, dBars) ?? p.time + (m.time - g.m0.time), price: p.price + (m.price - g.m0.price) }))
+      const shiftAll = (orig) => (dBars == null
+        ? movePoints(orig, m.time - g.m0.time, m.price - g.m0.price)
+        : orig.map(p => ({ time: proj.shiftTime(p.time, dBars) ?? p.time + (m.time - g.m0.time), price: p.price + (m.price - g.m0.price) })))
+      if (g.group) {                                         // several selected drawings move together
+        const moved = new Map(g.group.map(x => [x.id, shiftAll(x.orig)]))
+        g.changed = true
+        latest.current = drawingsRef.current.map(d => (moved.has(d.id) ? { ...d, points: moved.get(d.id) } : d))
+        onDrawingsChange(latest.current, false)
+        return
+      }
+      pts = shiftAll(g.orig)
     } else if (g.type === 'circle') {
       const c = proj.toPx(g.orig[0]), r = c ? Math.hypot(pxp.x - c.x, pxp.y - c.y) : 0
       const edge = c && proj.toMarket({ x: c.x + r, y: c.y })
@@ -500,10 +513,10 @@ export default function DrawingOverlay({
     if (hideAll || !proj) return []
     return drawings
       .filter(d => d.type !== 'alert' && d.visible !== false && visibleOnTf(d, tfKey))
-      .map(d => ({ d, r: renderDrawing(d, { ...ctxBase, selected: d.id === selectedId, hovered: d.id === hoverId }) }))
+      .map(d => ({ d, r: renderDrawing(d, { ...ctxBase, selected: selectedIds ? selectedIds.has(d.id) : d.id === selectedId, hovered: d.id === hoverId }) }))
       .filter(x => x.r)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drawings, ctxBase, hideAll, tfKey, proj, selectedId, hoverId])
+  }, [drawings, ctxBase, hideAll, tfKey, proj, selectedId, selectedIds, hoverId])
 
   const draftRender = useMemo(() => {
     if (!draft || draft.free) return null
@@ -513,6 +526,7 @@ export default function DrawingOverlay({
   const quickRender = quick && proj ? renderDrawing(makeDrawing('measure', [quick.a, quick.b], { id: 'quick' }), { ...ctxBase, selected: true }) : null
   const brushDraft = draft?.free ? renderDrawing(makeDrawing(draft.type, draft.points, { id: 'draft' }), { ...ctxBase, selected: false }) : null
   const selected = rendered.find(x => x.d.id === selectedId)
+  const multi = !!selectedIds && selectedIds.size > 1
   const interactive = (!drawingTool && !lockAll) || eraser
 
   // EVERY drawing shows its (faint) anchor handles while the pointer is on it, as TradingView does — not just long / short
@@ -521,14 +535,14 @@ export default function DrawingOverlay({
   // handles: the draft shows only the points already placed; a selected drawing shows all of them
   const handleSet = draftRender
     ? draftRender.handles.filter(hd => typeof hd.idx === 'number' && hd.idx < draft.points.length - 1)
-    : selected && interactive && !eraser && !selected.d.locked ? selected.r.handles
+    : selected && interactive && !eraser && !multi && !selected.d.locked ? selected.r.handles
     : hoverPos ? hoverPos.r.handles : []
-  const handleOwner = draftRender ? null : (selected && interactive && !eraser && !selected.d.locked ? selected.d : hoverPos?.d)
+  const handleOwner = draftRender ? null : (selected && interactive && !eraser && !multi && !selected.d.locked ? selected.d : hoverPos?.d)
 
   // axis highlight (selected / being drawn) + always-on price tags
   // the axes light up for the selected drawing — and for a long / short position while the pointer is on it (blue price and time
   // bands plus the entry / target / stop price tags)
-  const hi = draftRender || quickRender || (selected && !hideAll ? selected.r : null)
+  const hi = draftRender || quickRender || (selected && !multi && !hideAll ? selected.r : null)
     || (!hideAll && hoverPos && (hoverPos.d.type === 'long' || hoverPos.d.type === 'short') ? hoverPos.r : null)
   const sz = api.size || { w: 0, h: 0 }
   const axis = (() => {
@@ -812,6 +826,13 @@ export default function DrawingOverlay({
                   onLeave={handleOwner ? () => setHoverId(id => (id === handleOwner.id ? null : id)) : undefined}
                   onDown={handleOwner ? (e) => beginDrag(e, handleOwner, 'handle', hd.idx) : undefined} />
         ))}
+
+        {/* several drawings selected: show every one's anchor points (display only) */}
+        {multi && interactive && !eraser && (
+          <g style={{ pointerEvents: 'none' }}>
+            {rendered.filter(x => selectedIds.has(x.d.id)).flatMap(x => (x.r.handles || []).map(hd => <Handle key={`${x.d.id}-${String(hd.idx)}`} h={hd} bg={chartBg} />))}
+          </g>
+        )}
 
         {zoomBox && (
           <rect x={Math.min(zoomBox.x0, zoomBox.x1)} y={Math.min(zoomBox.y0, zoomBox.y1)}

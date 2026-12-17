@@ -223,6 +223,7 @@ export default function BacktestWorkspace() {
   // ── chart UI ───────────────────────────────────────────────────────────
   const [drawings, setDrawings] = useState([])
   const [selectedId, setSelectedId] = useState(null)
+  const [extraIds, setExtraIds] = useState([])            // more drawings picked with Ctrl / Cmd + click (selectedId is the first)
   const [tool, setTool] = useState('cursor')
   const [magnet, setMagnet] = useState(false)
   const [stay, setStay] = useState(false)
@@ -707,17 +708,32 @@ export default function BacktestWorkspace() {
   }
 
   const selected = drawings.find(d => d.id === selectedId) || null
+  const selectedSet = useMemo(() => new Set([selectedId, ...extraIds].filter(Boolean)), [selectedId, extraIds])
+  const multi = selectedSet.size > 1
+  const selectOne = useCallback((id) => { setSelectedId(id); setExtraIds([]) }, [])
+  const toggleSelect = useCallback((id) => {
+    if (id === selectedId) { setSelectedId(extraIds[0] ?? null); setExtraIds(e => e.slice(1)) }
+    else if (extraIds.includes(id)) setExtraIds(e => e.filter(x => x !== id))
+    else if (!selectedId) setSelectedId(id)
+    else setExtraIds(e => [...e, id])
+  }, [selectedId, extraIds])
+  useEffect(() => { if (!selectedId && extraIds.length) setExtraIds([]) }, [selectedId, extraIds.length])
   const updateDrawing = (d) => {
     // the next drawing of this tool starts with the look the user just gave this one (TradingView does the same)
     const before = drawings.find(x => x.id === d.id)
     if (before && JSON.stringify(before.style) !== JSON.stringify(d.style)) rememberStyle(d.type, d.style)
     changeDrawings(drawings.map(x => (x.id === d.id ? d : x)), true)
   }
-  const deleteSelected = () => { if (selected) { changeDrawings(drawings.filter(d => d.id !== selected.id), true); setSelectedId(null) } }
+  const deleteSelected = () => {
+    if (!selected) return
+    const ids = multi ? selectedSet : new Set([selected.id])
+    changeDrawings(drawings.filter(d => !ids.has(d.id) || d.locked), true); setSelectedId(null); setExtraIds([])
+  }
   const duplicateSelected = () => {
     if (!selected) return
-    const copy = cloneDrawing(selected, tfSecs * 3, 0)
-    changeDrawings([...drawings, copy], true); setSelectedId(copy.id)
+    const src = multi ? drawings.filter(d => selectedSet.has(d.id)) : [selected]
+    const copies = src.map(d => cloneDrawing(d, tfSecs * 3, 0))
+    changeDrawings([...drawings, ...copies], true); setSelectedId(copies[0].id); setExtraIds(copies.slice(1).map(c => c.id))
   }
   const clearAll = () => {
     if (!drawings.length) return
@@ -1117,7 +1133,7 @@ export default function BacktestWorkspace() {
                              loading={loadingMsg} extraPrices={extraPrices} onClosePane={(ids) => changeIndicators(indicators.filter(i => !ids.includes(i.id)))}>
                 {(capi) => (<>
                   <DrawingOverlay api={capi} getPane={() => chartRef.current?.pane() || { w: 0, h: 0, x: 0 }} tfSecs={tfSecs} tfKey={tf} digits={digits}
-                                  drawings={drawings} onDrawingsChange={changeDrawings} selectedId={selectedId} onSelect={setSelectedId}
+                                  drawings={drawings} onDrawingsChange={changeDrawings} selectedId={selectedId} onSelect={selectOne} selectedIds={selectedSet} onToggleSelect={toggleSelect}
                                   tool={tool} onToolChange={setTool} stayInDrawing={stay} magnet={magnet} lockAll={lockAll} hideAll={hideAll} emoji={emoji}
                                   onZoom={(r) => chartRef.current?.zoomTo(r)} trading={trading}
                                   ticket={ticket} onTicketChange={(p) => setTicket(t => (t ? { ...t, ...p } : t))}
@@ -1136,13 +1152,13 @@ export default function BacktestWorkspace() {
 
               {tableOpen && <TableView getBars={() => chartRef.current?.bars() || []} version={count} tzFmt={tzFmt} digits={digits} tfSecs={tfSecs} symbol={session?.symbol || ''} tfLabel={tfLabel(tf)} onClose={() => setTableOpen(false)} />}
               {treeOpen && (
-                <ObjectTree drawings={drawings} indicators={indicators} selectedId={selectedId} digits={digits} onSelect={setSelectedId}
+                <ObjectTree drawings={drawings} indicators={indicators} selectedId={selectedId} digits={digits} onSelect={selectOne}
                             onChangeDrawing={updateDrawing} onDeleteDrawing={(did) => { changeDrawings(drawings.filter(d => d.id !== did), true); if (selectedId === did) setSelectedId(null) }}
                             onToggleIndicator={(iid) => changeIndicators(indicators.map(i => (i.id === iid ? { ...i, visible: i.visible === false } : i)))}
                             onRemoveIndicator={(iid) => changeIndicators(indicators.filter(i => i.id !== iid))} onIndicatorSettings={() => setShowIndicators(true)} onClose={() => setTreeOpen(false)} />
               )}
 
-              {tool === 'cursor' && selected && !hideAll && (
+              {tool === 'cursor' && selected && !multi && !hideAll && (
                 <DrawingStyleBar drawing={selected} onChange={updateDrawing} onDelete={deleteSelected} onDuplicate={duplicateSelected} onSettings={() => setSettingsFor(selected)} />
               )}
 
