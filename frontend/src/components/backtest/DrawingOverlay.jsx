@@ -101,10 +101,12 @@ const TimeTag = ({ x, y, h, paneW, text, bg, color = '#fff' }) => {
 
 const Handle = ({ h, bg, onDown, faint, onEnter, onLeave }) => {
   const common = { fill: bg, stroke: '#2962FF', strokeWidth: h.small ? 1.5 : 2, opacity: faint ? 0.65 : 1, style: { pointerEvents: 'auto', cursor: h.cursor || 'pointer' }, onPointerDown: onDown, onPointerEnter: onEnter, onPointerLeave: onLeave }
-  const half = h.small ? 4 : 5
+  // position tools use TradingView's bigger handles: 15px rounded squares and a round one on the entry
+  const half = h.pos ? 6 : h.small ? 4 : 5
+  if (h.pos) common.strokeWidth = 2
   return h.shape === 'square'
-    ? <rect x={h.x - half} y={h.y - half} width={half * 2} height={half * 2} rx={h.small ? 1.5 : 2.5} {...common} />
-    : <circle cx={h.x} cy={h.y} r={5.5} {...common} />
+    ? <rect x={h.x - half} y={h.y - half} width={half * 2} height={half * 2} rx={h.pos ? 3.5 : h.small ? 1.5 : 2.5} {...common} />
+    : <circle cx={h.x} cy={h.y} r={h.pos ? 6.5 : 5.5} {...common} />
 }
 
 export default function DrawingOverlay({
@@ -158,6 +160,7 @@ export default function DrawingOverlay({
     barsBetween: (a, b) => proj?.barCountBetween(a, b) ?? 0,
     yToPrice: (y) => proj?.yToPrice(y), xToTime: (x) => proj?.xToTime(x),
     lastTime: bars.length ? bars[bars.length - 1].time : null,
+    bars,
     onRemove: (id) => onDrawingsChange(drawingsRef.current.filter(x => x.id !== id), true),
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [proj, api.version, w, h, tfSecs, digits, spec, levels?.lastClose])
