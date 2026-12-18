@@ -6,6 +6,7 @@ import {
 import { computeWeeklySummaryBundle, profitFactorLabel, gradeColor } from '../../lib/analytics'
 import { formatPnl, pnlColor } from '../ai-analysis/shared'
 import WeeklyReportsHub from './weekly-analysis/WeeklyReportsHub'
+import { aiFetch } from '../../lib/traderRules'
 
 const BACKEND = import.meta.env.VITE_BACKEND_URL || 'http://localhost:4000'
 
@@ -53,7 +54,7 @@ function formatDurationMin(mins) {
 // week (computeWeeklySummaryBundle does all the math; Gemini only narrates
 // it via /api/ai/weekly-narrative) + the on-demand, saved AI Weekly
 // Analysis report (WeeklyReportsHub) at the bottom.
-export default function WeeklySummaryTab({ trades = [], accountBalance = null, accountId }) {
+export default function WeeklySummaryTab({ trades = [], accountBalance = null, accountId, initialReport = null }) {
   const [weekOffset, setWeekOffset] = useState(0)
   const bundle = computeWeeklySummaryBundle(trades, weekOffset)
   const { week, prevWeek, hasPrev, delta, grade, rangeLabel, isCurrentWeek } = bundle
@@ -70,7 +71,7 @@ export default function WeeklySummaryTab({ trades = [], accountBalance = null, a
       week: stripWeek(week), prevWeek: hasPrev ? stripWeek(prevWeek) : null,
       hasPrev, delta, grade, processScore: bundle.processScore,
     }
-    fetch(`${BACKEND}/api/ai/weekly-narrative`, {
+    aiFetch(`${BACKEND}/api/ai/weekly-narrative`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ context }),
     })
@@ -226,6 +227,7 @@ export default function WeeklySummaryTab({ trades = [], accountBalance = null, a
       <WeeklyReportsHub
         trades={trades} accountBalance={accountBalance} accountId={accountId}
         weekOffset={weekOffset} weekTradeCount={week.tradeCount} rangeLabel={rangeLabel}
+        initialReport={initialReport}
       />
     </div>
   )

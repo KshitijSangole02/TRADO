@@ -18,6 +18,7 @@ import { useTimeFormat } from '../hooks/useTimeFormat'
 import { useJournalEntries } from '../hooks/useJournalEntries'
 import { useWeeklyReports } from '../hooks/useWeeklyReports'
 import { computeStats } from '../lib/utils'
+import { splitRules } from '../lib/playbook'
 
 // ── KPI card (Month P&L / Total Trades / Winning Days / Losing Days) ─────────
 function KpiCard({ icon: Icon, tint, label, value, valueColor }) {
@@ -82,7 +83,7 @@ export default function Journal() {
   const navigate = useNavigate()
   const location = useLocation()
   const { trades, account, syncing, syncTrades, isManualAccount } = useTrades(user?.id)
-  const { entries, saveEntry, deleteEntry, tableMissing } = useJournalEntries(user?.id)
+  const { entries, saveEntry, deleteEntry, tableMissing, rulesColumnsMissing } = useJournalEntries(user?.id)
   // fetchOnMount:false — this page only *generates* a weekly summary; it never
   // needs the saved-reports list, so it shouldn't pull it from Supabase.
   const { generateReport, generating } = useWeeklyReports(user?.id, { fetchOnMount: false })
@@ -137,11 +138,11 @@ export default function Journal() {
   // ── Save / clear an entry ─────────────────────────────────────────────────
   async function handleSave(form) {
     if (!selected) return
-    const hasContent = [form.title, form.notes, form.emotions, form.lessons_learned].some(v => (v || '').trim())
+    const hasContent = [form.title, form.emotions, form.lessons_learned, form.dos, form.donts].some(v => (v || '').trim())
     const existing = entries[selected]
 
     if (!hasContent) {
-      if (!existing) { toast.error('Add a title or some notes first.'); return }
+      if (!existing) { toast.error("Add a title, emotions, lessons or Do's & Don'ts first."); return }
       // Cleared every field of a saved entry → remove it.
       setSaving(true)
       const res = await deleteEntry(selected)
@@ -177,12 +178,14 @@ export default function Journal() {
     if (!selected) return
     const d = dayMap[selected]
     const e = entries[selected]
+    const bullets = text => splitRules(text).map(r => `• ${r}`).join('\n')
     const lines = [
       `Trading journal — ${fmtLongDate(selected)}`,
       `${d?.count || 0} trade${d?.count === 1 ? '' : 's'} · P&L ${fmtMoney(d?.pnl || 0)}`,
       e?.title ? `\n${e.title}` : '',
-      e?.notes ? e.notes : '',
       e?.lessons_learned ? `\nLessons: ${e.lessons_learned}` : '',
+      e?.dos ? `\nDo's:\n${bullets(e.dos)}` : '',
+      e?.donts ? `\nDon'ts:\n${bullets(e.donts)}` : '',
     ].filter(Boolean)
     const text = lines.join('\n')
     try {
@@ -200,8 +203,11 @@ export default function Journal() {
       ? parseFloat(account.balance)
       : account ? 10000 + computeStats(trades).totalPnl : 0
     const res = await generateReport({ trades, accountBalance, accountId: account?.id, weekOffset: 0 })
-    if (res.ok) toast.success('AI weekly summary generated!')
-    else toast.error(res.message || 'Could not generate the weekly summary.')
+    if (res.ok) {
+      toast.success('AI weekly summary generated!')
+      // Straight to the finished report: Trado AI 2.0 → Weekly Summary, with the new report already open.
+      navigate('/trado-ai-2', { state: { tab: 'weekly', report: res.report } })
+    } else toast.error(res.message || 'Could not generate the weekly summary.')
   }
 
   const monthPnlColor = stats.pnl > 0 ? 'var(--positive-green)' : stats.pnl < 0 ? 'var(--negative-red)' : 'var(--text-primary)'
@@ -235,6 +241,13 @@ export default function Journal() {
           <div className="rounded-xl px-4 py-3 text-xs"
                style={{ background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.3)', color: 'var(--text-secondary)' }}>
             Journal entries can't be saved yet — run <code>004_journal_day_entries.sql</code> in the Supabase SQL editor.
+          </div>
+        )}
+
+        {rulesColumnsMissing && (
+          <div className="rounded-xl px-4 py-3 text-xs"
+               style={{ background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.3)', color: 'var(--text-secondary)' }}>
+            {"Do's & Don'ts can't be saved yet — run "}<code>005_journal_dos_donts.sql</code>{' in the Supabase SQL editor.'}
           </div>
         )}
 

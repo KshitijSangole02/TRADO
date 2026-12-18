@@ -70,9 +70,10 @@ export default function DayReport({ dateKey, day, entry, userName, fmtDateTime, 
 
         <p style={{ fontSize: 13, fontWeight: 800, marginBottom: 10 }}>Journal Breakdown</p>
         {[
-          ['Notes', entry?.notes],
           ['Emotions', entry?.emotions],
           ['Lessons Learned', entry?.lessons_learned],
+          ["Do's", entry?.dos],
+          ["Don'ts", entry?.donts],
         ].filter(([, v]) => v).map(([label, val]) => (
           <div key={label} style={{ marginBottom: 12 }}>
             <p style={{ fontSize: 10, fontWeight: 700, color: '#999', textTransform: 'uppercase', marginBottom: 2 }}>{label}</p>

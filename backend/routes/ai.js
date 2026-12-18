@@ -1,9 +1,20 @@
 import { Router } from 'express'
 import rateLimit from 'express-rate-limit'
 import { GoogleGenAI } from '@google/genai'
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { sanitizeTraderRules, applyTraderRules } from '../services/traderRules.js'
 
 const router = Router()
 const AI_LIMITER = rateLimit({ windowMs: 60_000, max: 20, message: { error: 'AI rate limit' } })
+
+// The trader's Do's & Don'ts (written in their Journal) ride along on every AI
+// request as `traderRules`. They are stored per request here so callGemini —
+// the single point every prompt below goes through — can put them in front of
+// the prompt without each route having to remember to.
+const rulesContext = new AsyncLocalStorage()
+router.use((req, _res, next) => {
+  rulesContext.run({ rules: sanitizeTraderRules(req.body?.traderRules) }, next)
+})
 
 // Gemini retires model IDs on a rolling basis (see ai.google.dev/gemini-api/docs/deprecations).
 // PRIMARY is a mature, well-tested model for structured JSON output. FALLBACK is a lighter
@@ -72,7 +83,11 @@ async function attemptOnce(model, apiKey, prompt, config) {
 // not a real failure — it's retried once on the SAME model before falling
 // back to a different model. Auth/quota errors are not retried at all since
 // no amount of retrying fixes those.
-async function callGemini(prompt, { json = false, temperature = 0.6, maxOutputTokens } = {}) {
+async function callGemini(prompt, { json = false, temperature = 0.6, maxOutputTokens, rules = true } = {}) {
+  // Every AI feature sees the trader's own Do's & Don'ts (rules:false only for
+  // pure routing steps that never write coaching text).
+  if (rules) prompt = applyTraderRules(prompt, rulesContext.getStore()?.rules)
+
   const apiKey = process.env.GEMINI_API_KEY
   if (!apiKey) return { ok: false, reason: 'no_api_key', message: 'No Gemini API key is configured on the server (GEMINI_API_KEY is missing).' }
 
@@ -336,7 +351,7 @@ Respond with ONLY JSON: {"visuals": [ ... ]}
 
 Trader's message: ${JSON.stringify(String(message).slice(0, 600))}`
 
-  const result = await callGemini(prompt, { json: true, temperature: 0.1, maxOutputTokens: 600 })
+  const result = await callGemini(prompt, { json: true, temperature: 0.1, maxOutputTokens: 600, rules: false })
   if (!result.ok) return res.json({ aiAvailable: false, reason: result.reason, message: result.message })
   const parsed = parseJsonLoose(result.text)
   if (!parsed || !Array.isArray(parsed.visuals)) return res.json({ aiAvailable: false, reason: 'bad_json', message: 'Planner returned an unreadable response.' })

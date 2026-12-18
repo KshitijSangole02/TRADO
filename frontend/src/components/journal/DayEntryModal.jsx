@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { motion, AnimatePresence } from 'framer-motion'
-import { X, Share2, FileText, BarChart3, Smile, Meh, Frown, BookOpen } from 'lucide-react'
+import { X, Share2, FileText, BarChart3, Smile, Meh, Frown, BookOpen, CheckCircle2, XCircle, Sparkles } from 'lucide-react'
 import PairIcon from '../ui/PairIcon'
 import { fmtLongDate, fmtMoney, lotsLabel } from './journalHelpers'
 
@@ -17,15 +17,19 @@ const cardVariants = {
   exit:    { opacity: 0, scale: 0.97, y: 6, transition: { duration: 0.12, ease: 'easeIn' } },
 }
 
-const EMPTY_FORM = { title: '', notes: '', emotions: '', lessons_learned: '', rating: 5 }
+const EMPTY_FORM = { title: '', emotions: '', lessons_learned: '', dos: '', donts: '', rating: 5 }
+
+// Generous cap per field; Trado AI only ever reads the 12 strongest rules per list.
+const RULES_MAX_CHARS = 1500
 
 function formFromEntry(entry) {
   if (!entry) return EMPTY_FORM
   return {
     title: entry.title || '',
-    notes: entry.notes || '',
     emotions: entry.emotions || '',
     lessons_learned: entry.lessons_learned || '',
+    dos: entry.dos || '',
+    donts: entry.donts || '',
     rating: entry.rating ?? 5,
   }
 }
@@ -210,14 +214,6 @@ export default function DayEntryModal({
                        value={form.title} onChange={e => set('title', e.target.value)} />
               </div>
 
-              {/* Notes */}
-              <div>
-                <FieldLabel>Notes</FieldLabel>
-                <textarea rows={4} className="input-dark resize-none text-sm"
-                          placeholder="Write about your trading day, lessons learned, emotions..."
-                          value={form.notes} onChange={e => set('notes', e.target.value)} />
-              </div>
-
               {/* Emotions */}
               <div>
                 <FieldLabel>Emotions</FieldLabel>
@@ -232,6 +228,38 @@ export default function DayEntryModal({
                 <textarea rows={3} className="input-dark resize-none text-sm"
                           placeholder="Key takeaways to repeat or avoid…"
                           value={form.lessons_learned} onChange={e => set('lessons_learned', e.target.value)} />
+              </div>
+
+              {/* Do's & Don'ts — your own playbook; every Trado AI feature reads it */}
+              <div>
+                <FieldLabel right={
+                  <span className="flex items-center gap-1 text-[10px] font-semibold normal-case tracking-normal"
+                        style={{ color: 'var(--accent-purple-light)' }}>
+                    <Sparkles size={10} /> Trado AI learns from these
+                  </span>
+                }>
+                  {"Do's & Don'ts"}
+                </FieldLabel>
+                <div className="space-y-2.5">
+                  <div>
+                    <div className="flex items-center gap-1.5 mb-1.5">
+                      <CheckCircle2 size={13} style={{ color: 'var(--positive-green)' }} />
+                      <span className="text-xs font-semibold" style={{ color: 'var(--positive-green)' }}>Do</span>
+                    </div>
+                    <textarea rows={3} maxLength={RULES_MAX_CHARS} className="input-dark resize-none text-sm"
+                              placeholder={'One per line — e.g. Wait for the candle to close before entering'}
+                              value={form.dos} onChange={e => set('dos', e.target.value)} />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-1.5 mb-1.5">
+                      <XCircle size={13} style={{ color: 'var(--negative-red)' }} />
+                      <span className="text-xs font-semibold" style={{ color: 'var(--negative-red)' }}>{"Don't"}</span>
+                    </div>
+                    <textarea rows={3} maxLength={RULES_MAX_CHARS} className="input-dark resize-none text-sm"
+                              placeholder={'One per line — e.g. Don\u2019t revenge trade after a loss'}
+                              value={form.donts} onChange={e => set('donts', e.target.value)} />
+                  </div>
+                </div>
               </div>
 
               {/* Mood rating slider */}

@@ -6,6 +6,7 @@ import {
 import { supabase } from '../../lib/supabaseClient'
 import { computeSymbolBreakdown } from '../../lib/analytics'
 import { useTimeFormat } from '../../hooks/useTimeFormat'
+import { aiFetch } from '../../lib/traderRules'
 
 const BACKEND = import.meta.env.VITE_BACKEND_URL || 'http://localhost:4000'
 const MAX_BYTES = 8 * 1024 * 1024
@@ -145,7 +146,7 @@ export default function ChartVisionTab({ user, trades }) {
     const symbolEdge = symbolStats.find(s => s.symbol?.toUpperCase() === symbol.trim().toUpperCase()) || null
 
     try {
-      const res = await fetch(`${BACKEND}/api/ai/chart-vision`, {
+      const res = await aiFetch(`${BACKEND}/api/ai/chart-vision`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ image, symbol: symbol.trim(), timeframe, question: question.trim(), symbolEdge }),
       })

@@ -19,6 +19,7 @@ import BehaviorDisciplineTab from '../components/ai-analysis/BehaviorDisciplineT
 import PerformanceTab from '../components/ai-analysis/PerformanceTab'
 import RiskSizingTab from '../components/ai-analysis/RiskSizingTab'
 import PatternsTimingTab from '../components/ai-analysis/PatternsTimingTab'
+import { aiFetch } from '../lib/traderRules'
 
 const BACKEND = import.meta.env.VITE_BACKEND_URL || 'http://localhost:4000'
 
@@ -128,7 +129,7 @@ function useAIAnalysis(trades, account) {
       correlations: computed.correlations,
     }
 
-    fetch(`${BACKEND}/api/ai/deep-analysis`, {
+    aiFetch(`${BACKEND}/api/ai/deep-analysis`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ context }),
     })

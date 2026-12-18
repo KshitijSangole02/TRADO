@@ -5,6 +5,7 @@ import { supabase } from '../../lib/supabaseClient'
 import { computeTodaysPlanFacts, computeLiveCockpit, withCoachDefaults } from '../../lib/analytics'
 import { getNextSessionOpen } from '../../hooks/useTimezone'
 import { formatPnl } from '../../lib/utils'
+import { aiFetch } from '../../lib/traderRules'
 
 const BACKEND = import.meta.env.VITE_BACKEND_URL || 'http://localhost:4000'
 
@@ -80,7 +81,7 @@ export default function TodaysPlanTab({ user, trades, account, profile }) {
       }
 
       const facts = computeTodaysPlanFacts(trades, coachSettings)
-      const res = await fetch(`${BACKEND}/api/ai/todays-plan`, {
+      const res = await aiFetch(`${BACKEND}/api/ai/todays-plan`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ facts }),
       })
