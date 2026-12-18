@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Sparkles, Loader2, ChevronRight, Trash2, Search, HelpCircle } from 'lucide-react'
 import { useAuth } from '../../../hooks/useAuth'
 import { useWeeklyReports } from '../../../hooks/useWeeklyReports'
@@ -10,13 +10,25 @@ import WeeklyReportView from './WeeklyReportView'
 // same Generate → save → browse-history pattern as Smart Insights, scoped
 // to one week at a time. weekTradeCount gates the button so it's never
 // enabled on a week too thin to say anything real about.
-export default function WeeklyReportsHub({ trades = [], accountBalance = null, accountId, weekOffset = 0, weekTradeCount = 0, rangeLabel }) {
+//
+// initialReport: a report row that was just generated elsewhere (the Journal's
+// AI Weekly Summary button) — it opens immediately, without waiting for the
+// saved-reports list to load, and scrolls into view.
+export default function WeeklyReportsHub({ trades = [], accountBalance = null, accountId, weekOffset = 0, weekTradeCount = 0, rangeLabel, initialReport = null }) {
   const { user } = useAuth()
   const { reports, loading, generating, error, generateReport, deleteReport } = useWeeklyReports(user?.id)
-  const [openReportId, setOpenReportId] = useState(null)
+  const [openReportId, setOpenReportId] = useState(initialReport?.id ?? null)
   const [showInfo, setShowInfo] = useState(false)
+  const viewRef = useRef(null)
 
   const openReport = reports.find(r => r.id === openReportId)
+    || (initialReport && initialReport.id === openReportId ? initialReport : null)
+
+  useEffect(() => {
+    if (!initialReport) return
+    const t = setTimeout(() => viewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150)
+    return () => clearTimeout(t)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function handleGenerate() {
     const res = await generateReport({ trades, accountBalance, accountId, weekOffset })
@@ -24,7 +36,11 @@ export default function WeeklyReportsHub({ trades = [], accountBalance = null, a
   }
 
   if (openReport) {
-    return <WeeklyReportView report={openReport} onBack={() => setOpenReportId(null)} />
+    return (
+      <div ref={viewRef} style={{ scrollMarginTop: 80 }}>
+        <WeeklyReportView report={openReport} onBack={() => setOpenReportId(null)} />
+      </div>
+    )
   }
 
   return (

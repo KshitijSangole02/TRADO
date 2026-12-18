@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useState, useEffect, useRef } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { Sparkles, MessageCircle, Radar, ShieldAlert, Camera, CalendarDays } from 'lucide-react'
 import PageWrapper from '../components/layout/PageWrapper'
 import { useAuth } from '../hooks/useAuth'
@@ -23,7 +24,16 @@ const TABS = [
 export default function TradoAI2() {
   const { user, profile } = useAuth()
   const { trades, account, loading, syncing, syncTrades, isManualAccount } = useTrades(user?.id)
-  const [tab, setTab] = useState('plan')
+  const location = useLocation()
+  const navigate = useNavigate()
+  // Deep link from elsewhere in the app, e.g. the Journal's "AI Weekly Summary" button:
+  //   { tab: 'weekly', report } → open Weekly Summary with that freshly generated report already showing.
+  // Captured once, then cleared from history so a refresh/back doesn't replay it.
+  const handoff = useRef(location.state || null)
+  const [tab, setTab] = useState(TABS.some(t => t.key === handoff.current?.tab) ? handoff.current.tab : 'plan')
+  useEffect(() => {
+    if (location.state?.tab) navigate(location.pathname, { replace: true, state: {} })
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const accountBalance = account?.balance != null
     ? parseFloat(account.balance)
@@ -87,7 +97,7 @@ export default function TradoAI2() {
           {tab === 'plan'     && <TodaysPlanTab user={user} trades={trades} account={account} profile={profile} />}
           {tab === 'vision'   && <ChartVisionTab user={user} trades={trades} />}
           {tab === 'coach'    && <AICoachTab user={user} trades={trades} />}
-          {tab === 'weekly'   && <WeeklySummaryTab trades={trades} accountBalance={accountBalance} accountId={account?.id} />}
+          {tab === 'weekly'   && <WeeklySummaryTab trades={trades} accountBalance={accountBalance} accountId={account?.id} initialReport={handoff.current?.report || null} />}
           {tab === 'patterns' && <PatternsTab trades={trades} />}
           {tab === 'alerts'   && <AIAlertsTab trades={trades} account={account} />}
         </>

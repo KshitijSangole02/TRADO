@@ -9,6 +9,7 @@ import { buildVisual, localPlan } from '../../lib/coachVisuals'
 import CoachVisual, { CoachText } from './CoachVisuals'
 import { buildTradeDigest } from '../../lib/coachDigest'
 import { loadBacktestForCoach, buildBacktestDigest, mentionsBacktest } from '../../lib/backtest/coachData'
+import { aiFetch } from '../../lib/traderRules'
 
 const BACKEND = import.meta.env.VITE_BACKEND_URL || 'http://localhost:4000'
 
@@ -118,7 +119,7 @@ export default function AICoachTab({ user, trades }) {
         if (built.notes?.length) visualNotes.push(...built.notes)
       })
 
-      const res = await fetch(`${BACKEND}/api/ai/chat`, {
+      const res = await aiFetch(`${BACKEND}/api/ai/chat`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           message: text, tradeContext: trades.slice(0, 40), conversationHistory: history.slice(-6),

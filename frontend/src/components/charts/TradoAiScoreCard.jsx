@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Sparkles, TrendingUp, TrendingDown, Target, Zap, Wallet, Heart, HelpCircle, Lightbulb, CheckCircle2 } from 'lucide-react'
 import TradeScoreRadar from './TradeScoreRadar'
+import { aiFetch } from '../../lib/traderRules'
 
 const AXIS_ICONS = {
   trendingUp: TrendingUp,
@@ -46,7 +47,7 @@ export default function TradoAiScoreCard({ score, trades = [], backendUrl }) {
     setTipsLoading(true)
     const axesMap = Object.fromEntries(score.axes.map(a => [a.dimension, a.value]))
 
-    fetch(`${backendUrl}/api/ai/insights`, {
+    aiFetch(`${backendUrl}/api/ai/insights`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

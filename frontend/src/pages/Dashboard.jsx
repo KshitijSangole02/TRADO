@@ -24,6 +24,7 @@ import {
   computeProfitDistribution, computeHourlyPerformance,
 } from '../lib/analytics'
 import { checkAndFireCoachAlerts } from '../lib/coachAlertRunner'
+import { aiFetch } from '../lib/traderRules'
 
 // ─── Weekday ordering helpers for the P&L by Day chart (trading week first) ──
 const DOW_FULL   = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday']
@@ -165,7 +166,7 @@ export default function Dashboard() {
     setAiTakeLoading(true)
     const axesMap = Object.fromEntries(tradeScore.axes.map(a => [a.dimension, a.value]))
 
-    fetch(`${backendUrl}/api/ai/insights`, {
+    aiFetch(`${backendUrl}/api/ai/insights`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

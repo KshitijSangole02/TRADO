@@ -1,6 +1,7 @@
 import { supabase } from './supabaseClient'
 import { api } from './api'
 import { evaluateCoachRules, withCoachDefaults } from './analytics'
+import { aiFetch } from './traderRules'
 
 const BACKEND = import.meta.env.VITE_BACKEND_URL || 'http://localhost:4000'
 export const RECHECK_WINDOW_MIN = 15
@@ -27,7 +28,7 @@ export async function checkAndFireCoachAlerts({ userId, trades, coachSettings, a
   for (const b of breaches) {
     if (recentTypes.has(b.ruleType)) continue
     try {
-      const res = await fetch(`${BACKEND}/api/ai/alert-message`, {
+      const res = await aiFetch(`${BACKEND}/api/ai/alert-message`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ruleType: b.ruleType, severity: b.severity, facts: b.facts }),
       })

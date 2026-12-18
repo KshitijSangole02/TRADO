@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { Loader2, TrendingUp, Droplet, HeartPulse, BatteryLow, Clock, Ghost, ArrowRight, Radar } from 'lucide-react'
 import { detectAdvancedPatterns } from '../../lib/analytics'
 import { useTimeFormat } from '../../hooks/useTimeFormat'
+import { aiFetch } from '../../lib/traderRules'
 
 const BACKEND = import.meta.env.VITE_BACKEND_URL || 'http://localhost:4000'
 
@@ -40,7 +41,7 @@ export default function PatternsTab({ trades }) {
     const detected = detectAdvancedPatterns(trades)
     if (detected.length === 0) { setPatterns([]); setLoading(false); return }
 
-    fetch(`${BACKEND}/api/ai/patterns-narrate`, {
+    aiFetch(`${BACKEND}/api/ai/patterns-narrate`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ patterns: detected }),
     })

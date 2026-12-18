@@ -1,4 +1,5 @@
 import { supabase } from './supabaseClient';
+import { withTraderRules } from './traderRules';
 
 // NOTE: was reading a nonexistent VITE_API_URL, which silently fell back to
 // the relative '/api' path — i.e. the Cloudflare frontend domain instead of
@@ -16,10 +17,11 @@ async function request(url, options = {}) {
     ...options.headers,
   };
 
-  const response = await fetch(`${API_BASE}${url}`, {
-    ...options,
-    headers,
-  });
+  let init = { ...options, headers };
+  // Every AI request carries the trader's journal Do's & Don'ts.
+  if (url.startsWith('/ai/')) init = await withTraderRules(init);
+
+  const response = await fetch(`${API_BASE}${url}`, init);
 
   if (!response.ok) {
     let errorMsg = 'An error occurred';
