@@ -433,7 +433,7 @@ export default function BacktestSession() {
             {[
               ['Starting balance', fmtUsd(start)],
               ['Leverage', `1:${session.leverage}`],
-              ['Spread', Number(session.spread) ? `${(Number(session.spread) / (spec.pipSize || 1)).toFixed(1)} ${spec.kind === 'forex' ? 'pips' : 'pts'}` : 'None'],
+              ['Spread', Number(session.spread) ? `${(Number(session.spread) / (spec.pipSize || 1)).toFixed(1)} ${spec.kind === 'forex' || spec.kind === 'metal' ? 'pips' : 'pts'}` : 'None'],
               ['Replay precision', '1m candles'],
             ].map(([k, v]) => (
               <div key={k}><p style={{ color: 'var(--text-muted)' }}>{k}</p><p className="font-semibold mt-0.5" style={{ color: 'var(--text-primary)' }}>{v}</p></div>

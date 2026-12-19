@@ -209,7 +209,7 @@ export default function NewSessionModal({ strategies = [], onCreate, onClose }) 
           </div>
 
           <div>
-            <Label hint={spec?.kind === 'forex' ? 'pips' : 'points'}>Spread</Label>
+            <Label hint={spec?.kind === 'forex' || spec?.kind === 'metal' ? 'pips' : 'points'}>Spread</Label>
             <input type="number" min={0} step="any" value={f.spread} onChange={(e) => set({ spread: e.target.value })} className={fieldCls} style={fieldStyle} />
           </div>
           <p className="text-[11.5px] leading-relaxed -mt-1" style={{ color: 'var(--text-muted)' }}>

@@ -20,6 +20,10 @@ const CRYPTO_BASES = new Set([
 ])
 
 /**
+ * Pip sizes follow the standard retail (MT4/MT5) convention, and every pip figure in the app
+ * (Long/Short tools, spread, Position Size Calculator) must agree with this table:
+ *   forex 0.0001 (JPY quotes 0.01) · XAUUSD 0.1 ($0.10) · XAGUSD 0.01 · oil 0.01 · natgas 0.001 · indices 1 point.
+ * Crypto has no pip standard — 1 pip is 1 USD here.
  * @returns {{ kind:'forex'|'metal'|'energy'|'crypto'|'other', contract:number, pipSize:number,
  *             digits:number, base:string, quote:string, minLot:number, lotStep:number }}
  */

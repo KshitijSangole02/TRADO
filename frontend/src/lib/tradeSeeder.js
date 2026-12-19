@@ -15,6 +15,8 @@ const PIP_VALUES = {
   NAS100:0.5, US30:1,
 }
 
+const PIP_SIZES = { XAUUSD: 0.1, NAS100: 1, US30: 1 }
+
 // Seeded LCG random — deterministic for same seed
 function createRng(seed) {
   let s = 0
@@ -61,9 +63,9 @@ export function generateTrades(userId, brokerAccountId, count = 40, accountNumbe
     const durationMins = Math.floor(rng_range(rng, 2, 240))
     const closedAt     = new Date(openedAt.getTime() + durationMins * 60000)
 
-    const isJpyOrIndex = symbol.includes('JPY') || symbol === 'US30' || symbol === 'NAS100'
-    const decimals     = isJpyOrIndex ? 2 : 5
-    const pipSize      = isJpyOrIndex ? 0.01 : 0.0001
+    // standard retail pip sizes (same as lib/backtest/specs.js): gold $0.10, indices 1 point, JPY pairs 0.01, other forex 0.0001
+    const pipSize      = PIP_SIZES[symbol] ?? (symbol.includes('JPY') ? 0.01 : 0.0001)
+    const decimals     = pipSize >= 0.01 ? 2 : 5
 
     const entryPrice = parseFloat((basePrice * (1 + rng_range(rng, -0.003, 0.003))).toFixed(decimals))
     const exitPrice  = side === 'BUY'
