@@ -273,10 +273,11 @@ export function renderDrawing(d, ctx) {
       const green = s.fill, red = s.stopFill || RED_FALLBACK
       const money = ctx.spec && info.lots > 0
       const acct = Number(s.accountSize) || 0
-      // TradingView's wording:  Target: 36.502 (1.009%) 3,650.2, Amount: 1077.37  ·  Stop: …  ·  Open PnL: 16.418, Qty: 2 / Risk/reward ratio: 3.87
-      // "Amount" is the account balance if that level is hit (account ± the profit / loss at it).
-      const tText = `Target: ${fmt(info.reward, digits)} (${fmt(info.rewardPct, 3)}%)${info.rewardPips != null ? ` ${fmt(info.rewardPips, 1)}` : ''}${money ? `, Amount: ${Number((acct + info.rewardUsd).toFixed(2))}` : ''}`
-      const sText = `Stop: ${fmt(info.risk, digits)} (${fmt(info.riskPct, 3)}%)${info.riskPips != null ? ` ${fmt(info.riskPips, 1)}` : ''}${money ? `, Amount: ${Number((acct - info.riskUsdAtStop).toFixed(2))}` : ''}`
+      // Target / Stop lead with the distance in PIPS (not the raw price range):  Stop: 98.1 pips (0.223%), Amount: 98999
+      // (symbols without a pip size fall back to the price distance). "Amount" is the account balance if that level is hit (account ± the profit / loss at it).
+      const dist = (pips, price) => pips != null ? `${fmt(pips, 1)} pips` : fmt(price, digits)
+      const tText = `Target: ${dist(info.rewardPips, info.reward)} (${fmt(info.rewardPct, 3)}%)${money ? `, Amount: ${Number((acct + info.rewardUsd).toFixed(2))}` : ''}`
+      const sText = `Stop: ${dist(info.riskPips, info.risk)} (${fmt(info.riskPct, 3)}%)${money ? `, Amount: ${Number((acct - info.riskUsdAtStop).toFixed(2))}` : ''}`
       const pnlLines = [`${info.closed ? 'Closed' : 'Open'} PnL: ${money ? fmt(info.entered ? info.pnl : 0, 2) : '—'}${money ? `, Lots: ${info.lots}` : ''}`, `Risk/reward ratio: ${Number(info.rr.toFixed(2))}`]
       const pnlCol = info.pnl >= 0 ? green : red
       const txt = s.textColor && s.textColor.toUpperCase() !== '#FFFFFF' ? s.textColor : '#000000'      // TradingView's labels are black on the coloured pills
