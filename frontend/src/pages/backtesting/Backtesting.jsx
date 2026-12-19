@@ -153,7 +153,7 @@ export default function Backtesting() {
         )}
       </div>
 
-      {showNew && <NewSessionModal strategies={strategies} onCreate={create} onClose={() => setShowNew(false)} />}
+      {showNew && <NewSessionModal userId={user?.id} strategies={strategies} onCreate={create} onClose={() => setShowNew(false)} />}
     </PageWrapper>
   )
 }

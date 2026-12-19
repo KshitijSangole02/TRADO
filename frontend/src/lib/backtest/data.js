@@ -42,29 +42,69 @@ export function planWindow(clockSec, endSec) {
 }
 
 // ── Symbols ──────────────────────────────────────────────────────────────
+// `symbol` is what the picker shows and the session stores. `store` is the market-data store's folder when it differs
+// (USOIL is read from WTIUSD). `aliases` are other names traders use, so typing any of them finds the instrument and
+// resolves to the same feed.
 export const SYMBOL_CATALOG = [
-  { group: 'Forex Majors',  items: ['EURUSD', 'GBPUSD', 'USDJPY', 'USDCHF', 'USDCAD', 'AUDUSD', 'NZDUSD'] },
-  { group: 'Forex Crosses', items: ['EURGBP', 'EURJPY', 'GBPJPY', 'EURAUD', 'GBPAUD', 'AUDJPY'] },
-  { group: 'Metals',        items: ['XAUUSD', 'XAGUSD'] },
-  { group: 'Energy',        items: ['WTIUSD', 'BRENTUSD', 'NATGAS'] },
-  { group: 'Crypto',        items: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT', 'XRPUSDT', 'DOGEUSDT', 'ADAUSDT', 'LINKUSDT'] },
+  { group: 'Forex Majors', items: [
+    { symbol: 'EURUSD', name: 'Euro/USD' }, { symbol: 'GBPUSD', name: 'Pound/USD' }, { symbol: 'USDJPY', name: 'USD/Yen' },
+    { symbol: 'USDCHF', name: 'USD/Franc' }, { symbol: 'USDCAD', name: 'USD/CAD' }, { symbol: 'AUDUSD', name: 'Aussie/USD' }, { symbol: 'NZDUSD', name: 'Kiwi/USD' },
+  ] },
+  { group: 'Forex Crosses', items: [
+    { symbol: 'EURGBP', name: 'Euro/Pound' }, { symbol: 'EURJPY', name: 'Euro/Yen' }, { symbol: 'GBPJPY', name: 'Pound/Yen' },
+    { symbol: 'EURAUD', name: 'Euro/Aussie' }, { symbol: 'GBPAUD', name: 'Pound/Aussie' }, { symbol: 'AUDJPY', name: 'Aussie/Yen' },
+  ] },
+  { group: 'Metals', items: [
+    { symbol: 'XAUUSD', name: 'Gold', aliases: ['GOLD'] },
+    { symbol: 'XAGUSD', name: 'Silver', aliases: ['SILVER'] },
+  ] },
+  { group: 'Indices', items: [
+    { symbol: 'NAS100', name: 'Nasdaq 100', aliases: ['NDXUSD', 'NDX', 'US100', 'USTEC', 'NASDAQ', 'NASDAQ100', 'NAS100USD'] },
+    { symbol: 'US30', name: 'Dow Jones 30', aliases: ['DJ30', 'DJI', 'WS30', 'DOW', 'US30USD'] },
+  ] },
+  { group: 'Energy', items: [
+    { symbol: 'USOIL', store: 'WTIUSD', name: 'WTI Crude Oil', aliases: ['WTI', 'WTIUSD', 'XTIUSD', 'USOUSD', 'CRUDE'] },
+    { symbol: 'BRENTUSD', name: 'Brent Crude Oil', aliases: ['UKOIL', 'XBRUSD', 'UKOUSD', 'BRENT'] },
+    { symbol: 'NATGAS', name: 'Natural Gas', aliases: ['NGAS', 'XNGUSD'] },
+  ] },
+  { group: 'Crypto', items: [
+    { symbol: 'BTCUSDT', name: 'Bitcoin' }, { symbol: 'ETHUSDT', name: 'Ethereum' }, { symbol: 'SOLUSDT', name: 'Solana' }, { symbol: 'BNBUSDT', name: 'BNB' },
+    { symbol: 'XRPUSDT', name: 'XRP' }, { symbol: 'DOGEUSDT', name: 'Dogecoin' }, { symbol: 'ADAUSDT', name: 'Cardano' }, { symbol: 'LINKUSDT', name: 'Chainlink' },
+  ] },
 ]
 
-export function searchSymbols(query = '') {
+/** Shown when the symbol box is focused and still empty. */
+export const POPULAR_SYMBOLS = ['EURUSD', 'GBPUSD', 'USDJPY', 'XAUUSD', 'NAS100', 'US30', 'USOIL', 'BTCUSDT']
+
+const ALL_SYMBOLS = SYMBOL_CATALOG.flatMap(g => g.items)
+
+/**
+ * Symbol search for the picker → [{ symbol, name, via? }], best matches first (`via` = the alias that matched, when it is not the symbol itself).
+ * Order: symbol starts with the text → an alias starts with it → symbol contains it → name or alias contains it.
+ */
+export function searchSymbols(query = '', limit = 8) {
   const q = query.trim().toUpperCase()
-  return SYMBOL_CATALOG
-    .map(g => ({ group: g.group, items: g.items.filter(s => !q || s.includes(q)) }))
-    .filter(g => g.items.length)
+  if (!q) return POPULAR_SYMBOLS.map(sym => ALL_SYMBOLS.find(i => i.symbol === sym)).filter(Boolean).map(i => ({ symbol: i.symbol, name: i.name }))
+  const out = []
+  for (const it of ALL_SYMBOLS) {
+    const aliases = [...(it.aliases || []), ...(it.store && it.store !== it.symbol ? [it.store] : [])]
+    const name = it.name.toUpperCase()
+    let rank = -1, via
+    if (it.symbol.startsWith(q)) rank = 0
+    else if ((via = aliases.find(a => a.startsWith(q)))) rank = 1
+    else if (it.symbol.includes(q)) rank = 2
+    else if (name.includes(q)) rank = 3
+    else if ((via = aliases.find(a => a.includes(q)))) rank = 3
+    if (rank >= 0) out.push({ symbol: it.symbol, name: it.name, via: rank === 1 || (rank === 3 && via) ? via : undefined, rank })
+  }
+  return out.sort((a, b) => a.rank - b.rank).slice(0, limit).map(({ rank, ...r }) => r)
 }
 
-// Broker names (MT5 decorates them) → the store's canonical symbol.
-const ALIASES = {
-  GOLD: 'XAUUSD', SILVER: 'XAGUSD',
-  USOIL: 'WTIUSD', XTIUSD: 'WTIUSD', USOUSD: 'WTIUSD', WTI: 'WTIUSD',
-  UKOIL: 'BRENTUSD', XBRUSD: 'BRENTUSD', UKOUSD: 'BRENTUSD', BRENT: 'BRENTUSD',
-  NGAS: 'NATGAS', XNGUSD: 'NATGAS',
-}
-const STORE_SYMBOLS = new Set(SYMBOL_CATALOG.filter(g => !/Crypto/.test(g.group)).flatMap(g => g.items))
+// Broker / trader names → the store's canonical symbol (built from the catalog's aliases, plus the older spellings).
+const ALIASES = {}
+for (const g of SYMBOL_CATALOG) for (const it of g.items) for (const a of [...(it.aliases || []), it.symbol]) ALIASES[a] = it.store || it.symbol
+Object.assign(ALIASES, { XTIUSD: 'WTIUSD', USOUSD: 'WTIUSD', UKOUSD: 'BRENTUSD', XBRUSD: 'BRENTUSD' })
+const STORE_SYMBOLS = new Set(SYMBOL_CATALOG.filter(g => !/Crypto/.test(g.group)).flatMap(g => g.items.map(i => i.store || i.symbol)))
 
 /** → { kind: 'crypto' | 'store', symbol } or null when no feed exists for it. */
 export function feedFor(raw) {

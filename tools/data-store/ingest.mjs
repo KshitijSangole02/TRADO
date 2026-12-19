@@ -34,6 +34,7 @@ export const SYMBOLS = {
   EURJPY: ['eurjpy', 3], GBPJPY: ['gbpjpy', 3], AUDJPY: ['audjpy', 3],
   XAUUSD: ['xauusd', 3], XAGUSD: ['xagusd', 3],
   WTIUSD: ['lightcmdusd', 3], BRENTUSD: ['brentcmdusd', 3], NATGAS: ['gascmdusd', 3],
+  NAS100: ['usatechidxusd', 3], US30: ['usa30idxusd', 3],
 }
 
 const MAX_BAD_RATIO = 0.001            // more than 0.1 % invalid / repaired rows in a month = something is wrong with the source

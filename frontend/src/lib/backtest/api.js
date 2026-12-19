@@ -67,6 +67,43 @@ export async function deleteSession(id) {
   if (!data?.length) fail(null, 'Delete was blocked — is the backtesting migration (004) applied?')
 }
 
+// ── Strategies ───────────────────────────────────────────────────────────
+// A strategy is just a name the user can attach to sessions (sessions keep the name as text, so deleting a strategy never
+// touches past sessions). `listStrategies` throws an error with `.missing = true` when the table does not exist yet
+// (migration not applied), so the UI can fall back to the names found on existing sessions.
+const STRAT_COLS = 'id,name,created_at'
+const tableMissing = (e) => /backtest_strategies|42P01|PGRST205|schema cache|does not exist/i.test(`${e?.code || ''} ${e?.message || ''}`)
+const DUPLICATE = 'You already have a strategy with that name.'
+
+export async function listStrategies(userId) {
+  const { data, error } = await supabase.from('backtest_strategies').select(STRAT_COLS).eq('user_id', userId).order('name', { ascending: true })
+  if (error) { const e = new Error(error.message || 'Could not load strategies'); e.missing = tableMissing(error); throw e }
+  return data || []
+}
+
+export async function createStrategy(userId, name) {
+  const { data, error } = await supabase.from('backtest_strategies').insert({ user_id: userId, name: name.trim() }).select(STRAT_COLS).single()
+  if (error) fail(error.code === '23505' ? null : error, error.code === '23505' ? DUPLICATE : 'Could not create the strategy')
+  return data
+}
+
+/** Renames the strategy and every session that carries the old name, so the session cards stay in step. */
+export async function renameStrategy(userId, id, oldName, newName) {
+  const name = newName.trim()
+  const { data, error } = await supabase.from('backtest_strategies').update({ name }).eq('id', id).select(STRAT_COLS)
+  if (error) fail(error.code === '23505' ? null : error, error.code === '23505' ? DUPLICATE : 'Could not rename the strategy')
+  if (!data?.length) fail(null, 'Rename was blocked — is the strategies migration applied?')
+  const res = await supabase.from('backtest_sessions').update({ strategy: name }).eq('user_id', userId).eq('strategy', oldName)
+  if (res.error) fail(res.error, 'The strategy was renamed, but its sessions could not be updated')
+  return data[0]
+}
+
+export async function deleteStrategy(id) {
+  const { data, error } = await supabase.from('backtest_strategies').delete().eq('id', id).select('id')
+  if (error) fail(error, 'Could not delete the strategy')
+  if (!data?.length) fail(null, 'Delete was blocked — is the strategies migration applied?')
+}
+
 // ── Trades ───────────────────────────────────────────────────────────────
 const fromRow = (r) => ({
   id: r.trade_key, dbId: r.id, side: r.side, lots: Number(r.lots), entry: Number(r.entry), exit: Number(r.exit_price),
