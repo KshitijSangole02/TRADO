@@ -4,7 +4,7 @@
 // exact numbers can flip on "Use custom pip value" in the calculator.
 export const INSTRUMENTS = {
   // Metals
-  XAUUSD: { pipValue: 10,    pipSize: 0.01   },
+  XAUUSD: { pipValue: 10,    pipSize: 0.1    },   // 1 pip = $0.10 → $10 per lot (100 oz) — same pip the Backtester uses
   XAGUSD: { pipValue: 50,    pipSize: 0.01   },
 
   // Crypto
