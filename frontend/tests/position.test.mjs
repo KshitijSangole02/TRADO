@@ -4,6 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { defaultStopDistance, defaultPosition, positionInfo } from '../src/lib/backtest/drawings.js'
 import { getSpec } from '../src/lib/backtest/specs.js'
+import { INSTRUMENTS } from '../src/lib/positionSizeData.js'
 
 const bar = (t, o, h, l, c) => ({ time: t, open: o, high: h, low: l, close: c })
 
@@ -36,4 +37,13 @@ test('XAUUSD stop is reported in pips (1 pip = $0.10): 9.81 of price = 98.1 pips
   assert.ok(Math.abs(info.risk - 9.81) < 1e-9)
   assert.ok(Math.abs(info.riskPips - 98.1) < 1e-6)
   assert.ok(Math.abs(info.rewardPips - 256.3) < 1e-6)
+})
+
+test('one pip definition: the Position Size Calculator table agrees with the backtester specs', () => {
+  const shared = ['XAUUSD', 'XAGUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'USDCHF', 'USDCAD', 'AUDUSD', 'NZDUSD', 'EURGBP', 'EURJPY', 'GBPJPY', 'EURAUD', 'GBPAUD', 'AUDJPY']
+  for (const sym of shared) assert.equal(INSTRUMENTS[sym].pipSize, getSpec(sym).pipSize, `${sym} pip size differs`)
+  // and the calculator's pip value is consistent with that pip: contract × pip size × price move of 1 pip (USD-quoted ones)
+  assert.equal(getSpec('XAUUSD').contract * INSTRUMENTS.XAUUSD.pipSize, INSTRUMENTS.XAUUSD.pipValue)
+  assert.equal(getSpec('XAGUSD').contract * INSTRUMENTS.XAGUSD.pipSize, INSTRUMENTS.XAGUSD.pipValue)
+  assert.equal(getSpec('EURUSD').contract * INSTRUMENTS.EURUSD.pipSize, INSTRUMENTS.EURUSD.pipValue)
 })
