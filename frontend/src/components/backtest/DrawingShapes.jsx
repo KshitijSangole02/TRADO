@@ -100,7 +100,8 @@ const range = (pts, extra = []) => {
 }
 
 /**
- * @returns {{ el: JSX, handles: {x,y,idx,shape?,cursor?}[], range?: {pMin,pMax,tMin,tMax}, chips?: {price,color}[] } | null}
+ * `top` (stats / target / stop / P&L labels) is always drawn over the candles so it stays readable.
+ * @returns {{ el: JSX, top?: JSX, handles: {x,y,idx,shape?,cursor?}[], range?: {pMin,pMax,tMin,tMax}, chips?: {price,color}[] } | null}
  * ctx: { px(pt), w, h, tfSecs, digits, barsBetween(t0,t1), spec, lastPrice, selected, hovered, yToPrice(y), xToTime(x), onRemove }
  */
 export function renderDrawing(d, ctx) {
@@ -131,8 +132,8 @@ export function renderDrawing(d, ctx) {
           {s.arrowStart && <Arrowhead from={b} to={a} color={s.color} size={9 + s.width * 1.5} width={s.width} />}
           {s.middlePoint && <circle cx={(a.x + b.x) / 2} cy={(a.y + b.y) / 2} r={3.5} fill={s.color} style={{ pointerEvents: 'none' }} />}
           <LineText a={a} b={b} text={d.text} s={s} />
-          {showStats && <Pill x={at.x} y={at.y + (m.dp >= 0 ? -30 : 30)} lines={statLines} fill="rgba(42,46,57,0.96)" size={11} />}
         </>),
+        top: showStats ? <Pill x={at.x} y={at.y + (m.dp >= 0 ? -30 : 30)} lines={statLines} fill="rgba(42,46,57,0.96)" size={11} /> : null,
         handles: vertexHandles, range: range(dpts),
         chips: s.priceLabels ? dpts.map(p => ({ price: p.price, color: s.color })) : undefined,
       }
@@ -298,12 +299,12 @@ export function renderDrawing(d, ctx) {
           <rect x={x0} y={Math.min(yE, yS)} width={x1 - x0} height={Math.abs(yS - yE)} fill={colorHex(red)} fillOpacity={s.fillOpacity} style={{ pointerEvents: 'all' }} />
           <line x1={x0} y1={yE} x2={x1} y2={yE} stroke={s.color} strokeWidth={s.width} style={{ pointerEvents: 'none' }} />
           {progress && <line x1={x0} y1={yE} x2={progress.x} y2={progress.y} stroke={s.color} strokeWidth={1} strokeDasharray="4 4" style={{ pointerEvents: 'none' }} />}
-          {show && <>
+        </>),
+        top: show ? <>
             <Pill x={mx} y={yT + (long ? -1 : 1) * (pillH / 2 + 16)} lines={tText} fill={colorHex(green)} color={txt} size={fs} font={TV_FONT} {...pillDims} />
             <Pill x={mx} y={yS + (long ? 1 : -1) * (pillH / 2 + 16)} lines={sText} fill={colorHex(red)} color={txt} size={fs} font={TV_FONT} {...pillDims} />
             <Pill x={mx} y={yE + (long ? -1 : 1) * ((s.compact ? 1 : 2) * (fs + 3) / 2 + 4.75 + 16)} lines={s.compact ? pnlLines.slice(0, 1) : pnlLines} fill={colorHex(pnlCol)} color={txt} size={fs} font={TV_FONT} stroke="rgba(255,255,255,0.9)" {...pillDims} />
-          </>}
-        </>),
+          </> : null,
         // TradingView: target, entry and stop on the LEFT edge, the width handle on the right edge of the entry line
         handles: [
           { x: x0, y: yT, idx: 'target', shape: 'square', pos: true, cursor: 'ns-resize' }, { x: x0, y: yS, idx: 'stop', shape: 'square', pos: true, cursor: 'ns-resize' },
@@ -332,8 +333,8 @@ export function renderDrawing(d, ctx) {
           <rect x={box.x1} y={box.y1} width={box.x2 - box.x1} height={box.y2 - box.y1} fill={col} fillOpacity={s.fillOpacity} style={{ pointerEvents: 'all' }} />
           {d.type !== 'dateRange' && <><line x1={cx} y1={box.y1} x2={cx} y2={box.y2} stroke={col} strokeWidth={1} style={{ pointerEvents: 'none' }} /><Arrowhead from={{ x: cx, y: cy }} to={{ x: cx, y: m.up ? box.y1 : box.y2 }} color={col} size={8} width={1.5} /></>}
           {d.type !== 'priceRange' && <><line x1={box.x1} y1={cy} x2={box.x2} y2={cy} stroke={col} strokeWidth={1} style={{ pointerEvents: 'none' }} /><Arrowhead from={{ x: cx, y: cy }} to={{ x: b.x >= a.x ? box.x2 : box.x1, y: cy }} color={col} size={8} width={1.5} /></>}
-          <Pill x={cx} y={labY} lines={lines} fill={col} size={12} />
         </>),
+        top: <Pill x={cx} y={labY} lines={lines} fill={col} size={12} />,
         handles: d.type === 'measure' ? boxHandles(r) : vertexHandles, range: range(dpts),
       }
     }

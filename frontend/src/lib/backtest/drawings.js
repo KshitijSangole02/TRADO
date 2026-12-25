@@ -178,10 +178,29 @@ export function defaultStopDistance(bars, price) {
   return Math.max(atr * DEFAULT_STOP_ATR_MULT, price * 0.0005)
 }
 
-export function defaultPosition(type, anchor, bars, tfSecs) {
-  const stop = defaultStopDistance(bars, anchor.price)
+export const POSITION_STOP_HEIGHT = 0.15     // stop box = 15 % of the price pane (the 2R target box = 30 %)
+export const POSITION_WIDTH = 0.22           // box width = 22 % of the price pane
+
+/**
+ * A new long / short box is sized from what is on screen, so it looks the same on every timeframe and zoom level
+ * and its price / time span follows the timeframe it was placed on. `screen`: { w, h } of the price pane plus the
+ * projector's priceToY / yToPrice / timeToX / snapX. Returns null when the chart can't be measured yet.
+ */
+export function screenPositionSize(anchor, screen) {
+  const { w, h, priceToY, yToPrice, timeToX, snapX } = screen
+  const y = priceToY(anchor.price), x = timeToX(anchor.time)
+  if (y == null || x == null || !(w > 0) || !(h > 0)) return null
+  const other = yToPrice(y + h * POSITION_STOP_HEIGHT)
+  const from = snapX(x)?.logical, to = snapX(x + w * POSITION_WIDTH)?.logical
+  const stopDist = other == null ? 0 : Math.abs(anchor.price - other)
+  if (!(stopDist > 0) || from == null || to == null) return null
+  return { stopDist, widthBars: Math.max(4, to - from) }
+}
+
+export function defaultPosition(type, anchor, bars, tfSecs, size = null) {
+  const stop = size?.stopDist ?? defaultStopDistance(bars, anchor.price)     // volatility fallback if the screen can't be measured
   const long = type === 'long'
-  const end = addBars(bars, tfSecs, anchor.time, 30)      // 30 BARS wide (not 30 calendar periods, which is ~21 bars across weekends)
+  const end = addBars(bars, tfSecs, anchor.time, size?.widthBars ?? 30)      // counted in BARS, so weekends don't shrink it
   return [
     { time: anchor.time, price: anchor.price },                                  // entry (left edge)
     { time: end, price: long ? anchor.price + stop * 2 : anchor.price - stop * 2 }, // target (right edge)
@@ -332,6 +351,35 @@ export function positionInfo(d, spec, lastPrice, bars, tfSecs) {
     rewardUsd, riskUsdAtStop, open, hasLast: last != null && trace.entered,
     entry: p0.price, target: pT.price, stop: pS.price,
   }
+}
+
+// ── Visual order ─────────────────────────────────────────────────────────
+// The candles are one layer in the stack, as in TradingView. A drawing sits behind them unless `above` is set.
+// Inside each side, a later place in the array is nearer the viewer.
+export const isAbove = (d) => d.above === true
+
+/** Bring to front / bring forward / send backward / send to back. Returns a new list (or the same one if nothing moves). */
+export function reorderDrawing(list, id, mode) {
+  const i = list.findIndex(d => d.id === id)
+  if (i < 0) return list
+  const d = list[i], above = isAbove(d)
+  const rest = list.filter((_, k) => k !== i)
+  const behind = rest.filter(x => !isAbove(x)), front = rest.filter(isAbove)
+  const mine = above ? front : behind
+  const at = list.slice(0, i).filter(x => isAbove(x) === above).length      // position within its own side
+  const moved = { ...d, above }
+  if (mode === 'front') { moved.above = true; front.push(moved) }
+  else if (mode === 'back') { moved.above = false; behind.unshift(moved) }
+  else if (mode === 'forward') {
+    if (at < mine.length) mine.splice(at + 1, 0, moved)
+    else if (!above) { moved.above = true; front.unshift(moved) }          // steps over the candles
+    else return list
+  } else {
+    if (at > 0) mine.splice(at - 1, 0, moved)
+    else if (above) { moved.above = false; behind.push(moved) }            // steps behind the candles
+    else return list
+  }
+  return [...behind, ...front]
 }
 
 // ── Mutations ────────────────────────────────────────────────────────────

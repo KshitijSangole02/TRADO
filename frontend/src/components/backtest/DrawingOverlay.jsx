@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { TOOLS, makeDrawing, defaultPosition, movePoints, visibleOnTf, applyHandle, simplifyPx } from '../../lib/backtest/drawings'
+import { createPortal } from 'react-dom'
+import { TOOLS, makeDrawing, defaultPosition, movePoints, visibleOnTf, applyHandle, simplifyPx, screenPositionSize, isAbove } from '../../lib/backtest/drawings'
 import { renderDrawing } from './DrawingShapes'
 import { fmtUsd } from '../../lib/backtest/stats'
 import { useTheme } from '../../hooks/useTheme'
@@ -113,7 +114,7 @@ export default function DrawingOverlay({
   api, getPane, tfSecs, tfKey, digits,
   drawings, onDrawingsChange, selectedId, onSelect, selectedIds, onToggleSelect,
   tool, onToolChange, stayInDrawing, magnet, lockAll, hideAll, emoji,
-  onZoom, trading, ticket, onTicketChange, svgRef, forwardWheelTo,
+  onZoom, trading, ticket, onTicketChange, svgRef,
   cs, levels, tzFmt, spec, lockedTime, onPlus, onCrosshair, selecting = false,
 }) {
   const { isDark } = useTheme()
@@ -363,7 +364,10 @@ export default function DrawingOverlay({
       setDraft({ ...d, points: [...d.points.slice(0, -1), m, m] })
       return
     }
-    if (spec.kind === 'position') { finalize(tool, defaultPosition(tool, m, bars, tfSecs)); return }
+    if (spec.kind === 'position') {
+      finalize(tool, defaultPosition(tool, m, bars, tfSecs, screenPositionSize(m, { w, h, priceToY: proj.priceToY, yToPrice: proj.yToPrice, timeToX: proj.timeToX, snapX: proj.snapX })))
+      return
+    }
     if (spec.kind === 'emoji') { finalize('emoji', [m], { emoji }); return }
     if (spec.kind === 'text') { finalize('text', [m], { text: '' }); return }
     if (spec.points === 1) { finalize(tool, [m]); return }
@@ -418,9 +422,6 @@ export default function DrawingOverlay({
       else setDraft({ ...d, points: [...pts, m || d.points[1]], moved: false })
     }
   }
-
-  // forward wheel (zoom) to the chart even while a tool is capturing pointer events
-  const onCapWheel = (e) => forwardWheelTo?.(e)
 
   // ── Select / drag ──────────────────────────────────────────────────────
   const beginDrag = (e, d, kind, idx) => {
@@ -529,6 +530,11 @@ export default function DrawingOverlay({
   const quickRender = quick && proj ? renderDrawing(makeDrawing('measure', [quick.a, quick.b], { id: 'quick' }), { ...ctxBase, selected: true }) : null
   const brushDraft = draft?.free ? renderDrawing(makeDrawing(draft.type, draft.points, { id: 'draft' }), { ...ctxBase, selected: false }) : null
   const selected = rendered.find(x => x.d.id === selectedId)
+  // Visual order: drawings behind the candles are painted in a layer under the chart canvas. The overlay on top keeps an
+  // invisible copy of each so it can still be hovered, dragged and right-clicked, and draws its labels and handles.
+  const behind = rendered.filter(x => !isAbove(x.d))
+  const stacked = [...behind, ...rendered.filter(x => isAbove(x.d))]
+  const fade = (d) => (eraser && hoverId === d.id ? 0.35 : 1)
   const multi = !!selectedIds && selectedIds.size > 1
   const interactive = (!drawingTool && !lockAll) || eraser
 
@@ -788,12 +794,19 @@ export default function DrawingOverlay({
 
   return (
     <>
+      {api.backLayer && createPortal(
+        <svg width={w} height={h} style={{ position: 'absolute', top: 0, left: paneX, pointerEvents: 'none', overflow: 'hidden' }}>
+          {behind.map(({ d, r }) => <g key={d.id} opacity={fade(d)}>{r.el}</g>)}
+          {draftRender?.el}
+          {brushDraft?.el}
+        </svg>,
+        api.backLayer,
+      )}
       <svg ref={svgRef} className="bt-overlay absolute top-0 z-10" width={w} height={h}
            style={{ left: paneX, pointerEvents: 'none', overflow: 'hidden', cursor: drawingTool ? 'crosshair' : undefined }}>
         {/* drawings */}
-        {rendered.map(({ d, r }) => (
+        {stacked.map(({ d, r }) => (
           <g key={d.id} data-draw-id={d.id} style={{ pointerEvents: interactive ? 'auto' : 'none', cursor: eraser ? 'pointer' : d.locked ? 'default' : 'pointer' }}
-             opacity={eraser && hoverId === d.id ? 0.35 : 1}
              onPointerDown={(e) => beginDrag(e, d, 'move')}
              onPointerEnter={() => setHoverId(d.id)} onPointerLeave={() => setHoverId(id => (id === d.id ? null : id))}
              onDoubleClick={() => {
@@ -801,14 +814,14 @@ export default function DrawingOverlay({
                if (d.type === 'text') setEditing(d.id)
                else window.dispatchEvent(new CustomEvent(OPEN_SETTINGS, { detail: { id: d.id } }))
              }}>
-            {r.el}
+            <g opacity={isAbove(d) ? fade(d) : 0}>{r.el}</g>
+            {r.top}
           </g>
         ))}
 
-        {/* in-progress drawing */}
-        {draftRender && <g style={{ pointerEvents: 'none' }}>{draftRender.el}</g>}
-        {brushDraft && <g style={{ pointerEvents: 'none' }}>{brushDraft.el}</g>}
-        {quickRender && <g style={{ pointerEvents: 'none' }}>{quickRender.el}</g>}
+        {/* labels of the shape being drawn (the shape itself is in the layer under the candles) */}
+        {draftRender?.top && <g style={{ pointerEvents: 'none' }}>{draftRender.top}</g>}
+        {quickRender && <g style={{ pointerEvents: 'none' }}>{quickRender.el}{quickRender.top}</g>}
 
         {/* trading */}
         {separators}
@@ -863,7 +876,7 @@ export default function DrawingOverlay({
         {/* capture layer while a tool is active */}
         {drawingTool && (
           <rect x={0} y={0} width={w} height={h} fill="transparent" style={{ pointerEvents: 'all', touchAction: 'none' }}
-                onPointerDown={onCapDown} onPointerMove={onCapMove} onPointerUp={onCapUp} onWheel={onCapWheel}
+                onPointerDown={onCapDown} onPointerMove={onCapMove} onPointerUp={onCapUp}
                 onPointerLeave={() => setHover(null)} />
         )}
       </svg>

@@ -146,15 +146,30 @@ function FlyoutGroup({ active, title, onMain, icon, children }) {
 
 const Divider = () => <div className="my-1.5 mx-[10px] h-px" style={{ background: 'var(--border-subtle)' }} />
 
-function MenuItem({ id, label, hint, on, onClick }) {
+const STAR = '#F7A21B'
+export const StarIcon = ({ filled, size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill={filled ? STAR : 'none'} stroke={filled ? STAR : 'currentColor'} strokeWidth="1.6" strokeLinejoin="round">
+    <path d="M12 3.4l2.65 5.4 5.95.86-4.3 4.2 1.02 5.92L12 16.98l-5.32 2.8 1.02-5.92-4.3-4.2 5.95-.86z" />
+  </svg>
+)
+
+/** A fly-out row. The star (shown on hover, and always once set) pins the tool to the favorites bar. */
+function MenuItem({ id, label, hint, on, onClick, fav, onFav }) {
   return (
-    <button type="button" role="menuitem" onClick={onClick}
-            className="w-full flex items-center gap-3 pl-3 pr-4 h-[34px] text-left text-[13px] transition-colors hover:bg-white/[0.06]"
-            style={{ color: on ? accent : 'var(--text-primary)', background: on ? ACTIVE_BG : undefined }}>
-      <span className="w-6 flex-shrink-0 flex" style={{ color: on ? accent : 'var(--text-secondary)' }}><Ico id={id} size={24} /></span>
-      <span className="flex-1 whitespace-nowrap">{label}</span>
-      {hint && <span className="text-[11px] pl-4" style={{ color: 'var(--text-muted)' }}>{hint}</span>}
-    </button>
+    <div className="group/item flex items-center h-[34px] pr-2 transition-colors hover:bg-white/[0.06]" style={{ background: on ? ACTIVE_BG : undefined }}>
+      <button type="button" role="menuitem" onClick={onClick} className="flex-1 h-full flex items-center gap-3 pl-3 pr-2 text-left text-[13px]"
+              style={{ color: on ? accent : 'var(--text-primary)' }}>
+        <span className="w-6 flex-shrink-0 flex" style={{ color: on ? accent : 'var(--text-secondary)' }}><Ico id={id} size={24} /></span>
+        <span className="flex-1 whitespace-nowrap">{label}</span>
+        {hint && <span className="text-[11px] pl-4" style={{ color: 'var(--text-muted)' }}>{hint}</span>}
+      </button>
+      <button type="button" onClick={onFav} aria-pressed={fav} aria-label={fav ? `Remove ${label} from favorites` : `Add ${label} to favorites`}
+              title={fav ? 'Remove from favorites' : 'Add to favorites'}
+              className={`w-7 h-7 flex-shrink-0 flex items-center justify-center rounded hover:bg-white/10 focus:opacity-100 ${fav ? '' : 'opacity-0 group-hover/item:opacity-100'}`}
+              style={{ color: 'var(--text-muted)' }}>
+        <StarIcon filled={fav} />
+      </button>
+    </div>
   )
 }
 const SectionTitle = ({ children }) => <p className="px-3 pt-2.5 pb-1 text-[10.5px] font-semibold tracking-wider uppercase" style={{ color: 'var(--text-muted)' }}>{children}</p>
@@ -162,7 +177,9 @@ const SectionTitle = ({ children }) => <p className="px-3 pt-2.5 pb-1 text-[10.5
 export default function DrawingToolbar({
   tool, onTool, magnet, onMagnet, stay, onStay, lockAll, onLock, hideAll, onHide, onClear,
   emoji, onEmoji, recentEmoji, hasDrawings,
+  favorites = [], onToggleFavorite, favBarOpen, onToggleFavBar,
 }) {
+  const star = (t) => ({ fav: favorites.includes(t), onFav: () => onToggleFavorite(t) })
   const [last, setLast] = useState({ lines: 'trendline', fib: 'fib', forecast: 'long', shapes: 'rect', cursors: 'cursor' })
   const pick = (menuId, t, close) => { setLast(s => ({ ...s, [menuId]: t })); onTool(t); close() }
   const cursorActive = tool === 'cursor' || tool === 'eraser' || !tool
@@ -175,8 +192,8 @@ export default function DrawingToolbar({
                    onMain={() => onTool(last.cursors)}>
         {(close) => (
           <div className="py-1.5 min-w-[200px]">
-            <MenuItem id="cursor" label="Cross" on={tool === 'cursor'} onClick={() => pick('cursors', 'cursor', close)} />
-            <MenuItem id="eraser" label="Eraser" on={tool === 'eraser'} onClick={() => pick('cursors', 'eraser', close)} />
+            <MenuItem id="cursor" label="Cross" {...star('cursor')} on={tool === 'cursor'} onClick={() => pick('cursors', 'cursor', close)} />
+            <MenuItem id="eraser" label="Eraser" {...star('eraser')} on={tool === 'eraser'} onClick={() => pick('cursors', 'eraser', close)} />
           </div>
         )}
       </FlyoutGroup>
@@ -192,7 +209,7 @@ export default function DrawingToolbar({
                   <div key={sec.title}>
                     {i > 0 && <div className="my-1 h-px" style={{ background: 'var(--border-subtle)' }} />}
                     <SectionTitle>{sec.title}</SectionTitle>
-                    {sec.tools.map(t => <MenuItem key={t} id={t} label={TOOLS[t].label} hint={TOOLS[t].key ? `Alt+${TOOLS[t].key}` : null} on={tool === t} onClick={() => pick(m.id, t, close)} />)}
+                    {sec.tools.map(t => <MenuItem key={t} id={t} {...star(t)} label={TOOLS[t].label} hint={TOOLS[t].key ? `Alt+${TOOLS[t].key}` : null} on={tool === t} onClick={() => pick(m.id, t, close)} />)}
                   </div>
                 ))}
               </div>
@@ -201,7 +218,13 @@ export default function DrawingToolbar({
         )
       })}
 
-      <RailButton active={tool === 'text'} title="Text" onClick={() => onTool('text')}><Ico id="text" /></RailButton>
+      <FlyoutGroup active={tool === 'text'} title="Text" icon={<Ico id="text" />} onMain={() => onTool('text')}>
+        {(close) => (
+          <div className="py-1.5 min-w-[200px]">
+            <MenuItem id="text" label="Text" {...star('text')} on={tool === 'text'} onClick={() => { onTool('text'); close() }} />
+          </div>
+        )}
+      </FlyoutGroup>
 
       <FlyoutGroup active={tool === 'emoji'} title={`Emojis — ${emoji} click to stamp, tab to choose`} onMain={() => onTool('emoji')}
                    icon={<Ico id="emoji" />}>
@@ -217,6 +240,11 @@ export default function DrawingToolbar({
       <RailButton on={stay} title={`Stay in drawing mode: ${stay ? 'on' : 'off'}`} onClick={onStay}><StayIcon on={stay} /></RailButton>
       <RailButton on={lockAll} title={lockAll ? 'Unlock all drawings' : 'Lock all drawings'} onClick={onLock}><LockIcon on={lockAll} /></RailButton>
       <RailButton on={hideAll} title={hideAll ? 'Show all drawings' : 'Hide all drawings'} onClick={onHide}><EyeIcon off={hideAll} /></RailButton>
+
+      <RailButton on={favBarOpen && favorites.length > 0} onClick={onToggleFavBar}
+                  title={favorites.length ? `${favBarOpen ? 'Hide' : 'Show'} favorite drawing tools` : 'Star a tool in any menu to build your favorites bar'}>
+        <StarIcon filled={favBarOpen && favorites.length > 0} size={20} />
+      </RailButton>
 
       <Divider />
       <RailButton title="Remove all drawings" danger={hasDrawings} onClick={onClear}>

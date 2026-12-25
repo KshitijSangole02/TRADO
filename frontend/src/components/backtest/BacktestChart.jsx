@@ -90,6 +90,11 @@ const BacktestChart = forwardRef(function BacktestChart(
   const symRef = useRef(symbol)
   const lastLineRef = useRef(null)           // the last-price line + label (a custom price line, so its colours are ours)
   const labelVis = useRef(new Map())         // indicator series → is its axis label currently shown
+  const backRef = useRef(null)               // layer under the chart canvas: drawings that sit behind the candles
+  const heldRef = useRef(false)              // replay is holding the price scale still (we switched auto-scale off)
+  const autoSeen = useRef(true)              // last auto-scale state read from the chart
+  const dragY = useRef(null)                 // where a press on the chart pane started
+  const onScaleModeRef = useRef(onScaleMode)
   const fmtRef = useRef(tzFmt)
   const marksRef = useRef(marks)
   const prev = useRef({ base: null, idx: null, count: 0, tf: null, len: 0 })
@@ -109,6 +114,7 @@ const BacktestChart = forwardRef(function BacktestChart(
   fmtRef.current = tzFmt
   marksRef.current = marks
   extraRef.current = extraPrices || []
+  onScaleModeRef.current = onScaleMode
   const extraKey = (extraPrices || []).join('|')
   const th = themeColors(isDark)
   const sc = cs.scales, cv = cs.canvas, sy = cs.symbol
@@ -135,6 +141,40 @@ const BacktestChart = forwardRef(function BacktestChart(
     }
     if (lastLineRef.current) lastLineRef.current.applyOptions(opts)
     else lastLineRef.current = series.createPriceLine(opts)
+  }
+
+  // ── replay framing: playing / stepping must not rescale the chart ───────
+  const lastBarVisible = (len) => {
+    const r = chartRef.current?.timeScale().getVisibleLogicalRange()
+    return !!r && r.to >= len - 1
+  }
+  /** Freeze the price scale exactly as it is on screen (only while looking at the newest bar). */
+  const holdScale = () => {
+    const ps = seriesRef.current?.priceScale()
+    if (!ps) return
+    const o = ps.options()
+    if (!o.autoScale || o.mode === PriceScaleMode.Percentage || !lastBarVisible(barsRef.current.length) || !ps.getVisibleRange()) return
+    ps.setAutoScale(false)
+    heldRef.current = true
+  }
+  /** Give auto-scale back — only if it was us who switched it off. */
+  const releaseScale = () => {
+    if (!heldRef.current) return
+    heldRef.current = false
+    seriesRef.current?.priceScale().setAutoScale(true)
+  }
+  /** While held: if price walks out of view, slide the scale (same height, so nothing stretches or squeezes). */
+  const followPrice = () => {
+    const series = seriesRef.current, chart = chartRef.current
+    const bars = barsRef.current, last = bars[bars.length - 1]
+    if (!heldRef.current || !series || !chart || !last || !lastBarVisible(bars.length)) return
+    const h = chart.paneSize(0).height, y = series.priceToCoordinate(last.close)
+    if (y == null || (y >= h * 0.08 && y <= h * 0.92)) return
+    const ps = series.priceScale()
+    if (ps.options().mode === PriceScaleMode.Logarithmic) { releaseScale(); return }   // a log range can't be slid: re-fit once
+    const at = series.coordinateToPrice(y < h * 0.08 ? h * 0.35 : h * 0.65), r = ps.getVisibleRange()
+    if (at == null || !r) return
+    ps.setVisibleRange({ from: r.from + (last.close - at), to: r.to + (last.close - at) })
   }
 
   // ── create / destroy ───────────────────────────────────────────────────
@@ -205,11 +245,9 @@ const BacktestChart = forwardRef(function BacktestChart(
       rightPriceScale: {
         visible: true, borderVisible: true, borderColor: lineCol, minimumWidth: 74, invertScale: !!sc.invert,
         scaleMargins: { top: cv.margins.top / 100, bottom: cv.margins.bottom / 100 },
-        autoScale: scaleMode?.auto !== false,
-        mode: scaleMode?.pct ? PriceScaleMode.Percentage : scaleMode?.log ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal,
       },
       timeScale: {
-        borderVisible: true, borderColor: lineCol, rightOffset: cv.margins.right,
+        borderVisible: true, borderColor: lineCol,
         tickMarkFormatter: (t, type) => fmtRef.current.axisTick(t, type),
       },
       localization: { timeFormatter: (t) => fmtRef.current.crosshair(t, tfRef.current) },
@@ -222,7 +260,22 @@ const BacktestChart = forwardRef(function BacktestChart(
     // re-colour existing candles when the per-bar colouring mode changes
     if (barsRef.current.length) series.setData(pointsOf(barsRef.current, sy))
     syncLastPrice()
-  }, [cs, scaleMode, isDark, ready, digits, symbol, tzFmt, th.scaleText, th.scaleLine, th.crosshair, th.grid, th.crossLabel, cv, sc, sy])  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cs, isDark, ready, digits, symbol, tzFmt, th.scaleText, th.scaleLine, th.crosshair, th.grid, th.crossLabel, cv, sc, sy])  // eslint-disable-line react-hooks/exhaustive-deps
+
+  // each of these is applied only when it actually changes, so nothing else can move the user's view
+  useEffect(() => {
+    if (!ready) return
+    chartRef.current?.priceScale(scaleId).applyOptions({ mode: scaleMode?.pct ? PriceScaleMode.Percentage : scaleMode?.log ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal })
+  }, [ready, scaleId, scaleMode?.log, scaleMode?.pct])
+  useEffect(() => {
+    if (!ready) return
+    const auto = scaleMode?.auto !== false
+    if (auto) heldRef.current = false
+    chartRef.current?.priceScale(scaleId).applyOptions({ autoScale: auto })
+  }, [ready, scaleId, scaleMode?.auto])
+  useEffect(() => {
+    if (ready) chartRef.current?.timeScale().applyOptions({ rightOffset: cv.margins.right })
+  }, [ready, cv.margins.right])
 
   // ── indicators: rebuilt whenever the list or its placement changes ──────
   useEffect(() => {
@@ -284,8 +337,8 @@ const BacktestChart = forwardRef(function BacktestChart(
   }, [indicators, maxPane, ready, scaleId])
 
   useEffect(() => {
-    if (ready) chartRef.current?.priceScale(scaleId).applyOptions({ autoScale: scaleMode?.auto !== false })
-  }, [extraKey, ready, scaleId, scaleMode?.auto])
+    if (ready && scaleMode?.auto !== false && !heldRef.current) chartRef.current?.priceScale(scaleId).applyOptions({ autoScale: true })
+  }, [extraKey])  // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── execution marks ────────────────────────────────────────────────────
   useEffect(() => {
@@ -323,35 +376,47 @@ const BacktestChart = forwardRef(function BacktestChart(
 
     if (sameData && count === p.count) return
 
-    if (sameData && count === p.count + 1 && bars.length) {
-      // one replay tick
-      const bar = partialBar(base, idx, idx.bucketOf[count - 1], count - 1)
-      if (bars[bars.length - 1].time === bar.time) bars[bars.length - 1] = bar; else bars.push(bar)
-      series.update(pointOf(bar, bars.length > 1 ? bars[bars.length - 2].close : null, sset))
-      for (const e of indRef.current.values()) {
-        const out = e.runner.tick(bars)
-        trackLast(e, out)
-        for (const k of Object.keys(e.series)) for (const pt of out[k] || []) e.series[k].update(pt)
+    const lastB = idx.bucketOf[count - 1]
+    const prevB = sameData && p.count ? idx.bucketOf[p.count - 1] : null
+    if (sameData && count > p.count && bars.length && prevB != null && lastB - prevB <= 400) {
+      // replay moving forward (one tick, "next bar", or a short jump): append to what is on screen
+      holdScale()
+      for (let b = prevB; b <= lastB; b++) {
+        const bar = partialBar(base, idx, b, b === lastB ? count - 1 : idx.starts[b + 1] - 1)
+        if (bars[bars.length - 1].time === bar.time) bars[bars.length - 1] = bar; else bars.push(bar)
+        series.update(pointOf(bar, bars.length > 1 ? bars[bars.length - 2].close : null, sset))
+        for (const e of indRef.current.values()) {
+          const out = e.runner.tick(bars)
+          trackLast(e, out)
+          for (const k of Object.keys(e.series)) for (const pt of out[k] || []) e.series[k].update(pt)
+        }
       }
+      followPrice()
     } else {
       const ts = chart.timeScale()
       const prevRange = ts.getVisibleLogicalRange()
       const prevLen = p.len
-      const tfChanged = !(sameData || (p.tf === tf && p.base === base))
+      const reframe = p.tf !== tf || !prevLen      // only a first load or a timeframe switch re-frames the chart
+      const atEdge = !!prevRange && prevRange.to >= prevLen - 1
+      if (!reframe) holdScale()
 
       const next = barsAt(base, idx, count)
       barsRef.current = next
       series.setData(pointsOf(next, sset))
-      chart.priceScale(scaleId).applyOptions({ autoScale: true })
+      if (reframe) { heldRef.current = false; chart.priceScale(scaleId).applyOptions({ autoScale: true }) }
       for (const e of indRef.current.values()) {
         const out = e.runner.full(next)
         trackLast(e, out)
         for (const k of Object.keys(e.series)) e.series[k].setData(out[k] || [])
       }
       const n = next.length
-      if (!tfChanged) {
-        // a jump on the same timeframe: keep the user's framing, follow the newest bar
-        if (prevRange && prevLen) ts.setVisibleLogicalRange({ from: prevRange.from + (n - prevLen), to: prevRange.to + (n - prevLen) })
+      if (!reframe) {
+        // same timeframe (rewind, long jump, more data loaded): same zoom; follow the newest bar unless reading history
+        if (prevRange) {
+          const shift = atEdge || prevRange.from > n - 2 ? n - prevLen : 0
+          ts.setVisibleLogicalRange({ from: prevRange.from + shift, to: prevRange.to + shift })
+          if (atEdge) followPrice()
+        }
       } else {
         // first load / timeframe switch: ~110 bars with breathing room on the right
         ts.setVisibleLogicalRange({ from: n - 110, to: n + 14 })
@@ -397,6 +462,12 @@ const BacktestChart = forwardRef(function BacktestChart(
         const y0 = series.priceToCoordinate(ref), y1 = series.priceToCoordinate(ref * 1.01)
         const el = wrapRef.current
         const w = el?.clientWidth || 0, h = el?.clientHeight || 0
+        const auto = series.priceScale().options().autoScale
+        if (auto !== autoSeen.current) {
+          autoSeen.current = auto
+          onScaleModeRef.current?.(m => (!!m.auto === auto ? m : { ...m, auto }))
+        }
+        if (heldRef.current && r && barsRef.current.length && r.to < barsRef.current.length - 1) releaseScale()
         const sig = `${r?.from?.toFixed(3)}|${r?.to?.toFixed(3)}|${y0?.toFixed?.(2)}|${y1?.toFixed?.(2)}|${w}|${h}|${barsRef.current.length}|${ref}`
         if (sig !== last) { last = sig; setVersion(v => v + 1); setSize(s => (s.w === w && s.h === h ? s : { w, h })) }
       }
@@ -417,14 +488,20 @@ const BacktestChart = forwardRef(function BacktestChart(
     fit() {
       const n = barsRef.current.length
       setMaxPane(null)
+      heldRef.current = false
       chartRef.current?.priceScale(scaleId).applyOptions({ autoScale: true })
       chartRef.current?.timeScale().setVisibleLogicalRange({ from: n - 110, to: n + 14 })
     },
     toLatest() { chartRef.current?.timeScale().scrollToRealTime() },
     /** factor < 1 zooms in (fewer bars), > 1 zooms out; the newest edge stays put. */
     zoom(factor) {
+      releaseScale()
       const ts = chartRef.current?.timeScale(), r = ts?.getVisibleLogicalRange()
       if (r) ts.setVisibleLogicalRange({ from: r.to - (r.to - r.from) * factor, to: r.to })
+    },
+    /** A wheel event that happened on something lying over the chart (a drawing, a label, a button): zoom as if on the chart. */
+    wheel(e) {
+      chartRef.current?.chartElement().dispatchEvent(new WheelEvent('wheel', { clientX: e.clientX, clientY: e.clientY, deltaX: e.deltaX, deltaY: e.deltaY, deltaMode: e.deltaMode, cancelable: true }))
     },
     scroll(frac) {
       const ts = chartRef.current?.timeScale(), r = ts?.getVisibleLogicalRange()
@@ -438,6 +515,7 @@ const BacktestChart = forwardRef(function BacktestChart(
       chart.timeScale().setVisibleLogicalRange({ from: l0, to: l1 })
       const lo = Math.min(p0, p1), hi = Math.max(p0, p1)
       if (hi > lo) {
+        heldRef.current = false
         series.priceScale().applyOptions({ autoScale: false })
         series.priceScale().setVisibleRange({ from: lo, to: hi })
       }
@@ -451,24 +529,32 @@ const BacktestChart = forwardRef(function BacktestChart(
       const chart = chartRef.current
       if (!chart) return null
       const base = chart.takeScreenshot()
-      if (!svgEl) return base
-      try {
-        const rect = svgEl.getBoundingClientRect()
-        const clone = svgEl.cloneNode(true)
-        clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
-        clone.setAttribute('width', rect.width); clone.setAttribute('height', rect.height)
-        const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)], { type: 'image/svg+xml' }))
-        const img = new Image()
-        await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url })
-        const ox = (rect.left - wrapRef.current.getBoundingClientRect().left) * (base.width / (wrapRef.current.clientWidth || rect.width))
-        base.getContext('2d').drawImage(img, ox, 0, rect.width * (base.width / (wrapRef.current.clientWidth || rect.width)), rect.height * (base.height / (wrapRef.current.clientHeight || rect.height)))
-        URL.revokeObjectURL(url)
-      } catch { /* overlay is a nicety — the plain chart still saves */ }
+      const paint = async (svg, under) => {
+        if (!svg) return
+        try {
+          const rect = svg.getBoundingClientRect()
+          const clone = svg.cloneNode(true)
+          clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+          clone.setAttribute('width', rect.width); clone.setAttribute('height', rect.height)
+          const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)], { type: 'image/svg+xml' }))
+          const img = new Image()
+          await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url })
+          const sx = base.width / (wrapRef.current.clientWidth || rect.width), sy2 = base.height / (wrapRef.current.clientHeight || rect.height)
+          const ctx2 = base.getContext('2d')
+          ctx2.save()
+          if (under) ctx2.globalCompositeOperation = 'destination-over'
+          ctx2.drawImage(img, (rect.left - wrapRef.current.getBoundingClientRect().left) * sx, 0, rect.width * sx, rect.height * sy2)
+          ctx2.restore()
+          URL.revokeObjectURL(url)
+        } catch { /* overlay is a nicety — the plain chart still saves */ }
+      }
+      await paint(svgEl, false)
+      await paint(backRef.current?.querySelector('svg'), true)
       return base
     },
   }), [])
 
-  const api = useMemo(() => ({ projector: projRef.current, version, size, getBars: () => barsRef.current }), [version, size, ready])
+  const api = useMemo(() => ({ projector: projRef.current, backLayer: backRef.current, version, size, getBars: () => barsRef.current }), [version, size, ready])
 
   // ── chrome: background, watermark, buttons ─────────────────────────────
   const bg = cv.bgType === 'gradient' ? `linear-gradient(180deg, ${cv.bg || th.bg}, ${cv.bg2 || th.bg2})` : (cv.bg || th.bg)
@@ -494,7 +580,19 @@ const BacktestChart = forwardRef(function BacktestChart(
 
   return (
     <div ref={rootRef} className="relative w-full h-full overflow-hidden" style={{ background: bg }}
-         onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}>
+         onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}
+         onWheelCapture={releaseScale}
+         onPointerDownCapture={(e) => {
+           // grabbing the price axis, or dragging the chart up / down, takes the scale over from the replay hold
+           const el = chartRef.current?.chartElement()
+           dragY.current = null
+           if (!el?.contains(e.target)) return
+           if (e.clientX - el.getBoundingClientRect().left > chartRef.current.paneSize(0).width) heldRef.current = false
+           else dragY.current = e.clientY
+         }}
+         onPointerMoveCapture={(e) => {
+           if (dragY.current != null && e.buttons & 1 && Math.abs(e.clientY - dragY.current) > 8) heldRef.current = false
+         }}>
       {wmOn && (
         <div className="absolute left-0 top-0 flex flex-col items-center justify-center text-center pointer-events-none select-none"
              style={{ width: wmPane.w || '100%', height: wmPane.h || '100%', color: wm.color || th.watermark, fontFamily: TV_FONT, fontWeight: 400 }}>
@@ -503,6 +601,7 @@ const BacktestChart = forwardRef(function BacktestChart(
           {wm.replay && <span style={{ fontSize: Math.max(14, Math.round(wmFont * 0.3)), lineHeight: 1, marginTop: Math.round(wmFont * 0.14) }}>Replay mode</span>}
         </div>
       )}
+      <div ref={backRef} className="absolute inset-0 pointer-events-none" />
       <div ref={wrapRef} className="absolute inset-0" />
       {ready && children?.(api)}
 

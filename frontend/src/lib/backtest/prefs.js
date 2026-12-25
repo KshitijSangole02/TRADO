@@ -16,6 +16,7 @@ export const PREF_KEYS = [
   'trado_bt_settings', 'trado_bt_settings_templates', 'trado_bt_chart_templates',
   'trado_bt_drawing_templates', 'trado_bt_drawing_last',
   'trado_bt_custom_colors', 'trado_bt_fav_tfs', 'trado_bt_custom_tfs', 'trado_bt_emoji', 'trado_bt_recent_emoji',
+  'trado_bt_fav_tools', 'trado_bt_fav_bar',
 ]
 const DIRTY = 'trado_bt_prefs_dirty'
 export const PREFS_EVENT = 'trado-bt-prefs'

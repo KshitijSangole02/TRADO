@@ -11,6 +11,7 @@ import PairIcon from '../../components/ui/PairIcon'
 import BacktestChart from '../../components/backtest/BacktestChart'
 import DrawingOverlay from '../../components/backtest/DrawingOverlay'
 import DrawingToolbar from '../../components/backtest/DrawingToolbar'
+import FavoritesBar from '../../components/backtest/FavoritesBar'
 import Splitter from '../../components/backtest/Splitter'
 import DrawingStyleBar, { DrawingSettingsDialog } from '../../components/backtest/DrawingStyleBar'
 import IndicatorsDialog from '../../components/backtest/IndicatorsDialog'
@@ -39,7 +40,7 @@ import {
 import { DEFAULT_RECENT_EMOJI } from '../../lib/backtest/emojiData'
 import { mergeSettings, clone, symbolDescription } from '../../lib/backtest/chartSettings'
 import { makeTimeFormatter } from '../../lib/backtest/timefmt'
-import { TOOLS, cloneDrawing, defaultStyleFor, makeDrawing } from '../../lib/backtest/drawings'
+import { TOOLS, cloneDrawing, defaultStyleFor, makeDrawing, reorderDrawing } from '../../lib/backtest/drawings'
 import { PREFS_EVENT, hydratePrefs, readPref, rememberStyle, writePref } from '../../lib/backtest/prefs'
 import DefaultToast from '../../components/notifications/DefaultToast'
 
@@ -232,6 +233,8 @@ export default function BacktestWorkspace() {
   const [emoji, setEmoji] = useStored('trado_bt_emoji', '🚀')
   const [recentEmoji, setRecentEmoji] = useStored('trado_bt_recent_emoji', DEFAULT_RECENT_EMOJI)
   const [favTfs, setFavTfs] = useStored('trado_bt_fav_tfs', DEFAULT_FAVORITE_TFS)
+  const [favTools, setFavTools] = useStored('trado_bt_fav_tools', [])          // starred drawing tools
+  const [favBarOpen, setFavBarOpen] = useStored('trado_bt_fav_bar', true)
   const [customTfs, setCustomTfs] = useStored('trado_bt_custom_tfs', [])
   const [indicators, setIndicators] = useState([])
   const [showIndicators, setShowIndicators] = useState(false)
@@ -562,6 +565,25 @@ export default function BacktestWorkspace() {
     else applyRewind(target, result)
   }, [base, baseSecs, initialCount, endCount, advance, applyRewind])
 
+  // Ctrl / ⌘ + wheel (and trackpad pinch) never zooms the browser tab on this screen; over anything on the chart —
+  // drawings, position boxes, labels, legend, floating bars — the wheel zooms the chart, as on the bare chart.
+  useEffect(() => {
+    const onWheel = (e) => {
+      if (e.ctrlKey || e.metaKey) e.preventDefault()
+      const box = boxRef.current, t = e.target
+      if (!box || !(t instanceof Element) || !box.contains(t)) return
+      if (t.closest('.tv-lightweight-charts')) return          // the chart handles its own canvas
+      if (t.closest('[data-bt-popover]')) return
+      for (let el = t; el && el !== box; el = el.parentElement) {   // lists and panels keep their own scrolling
+        if (el.scrollHeight > el.clientHeight + 1 && /(auto|scroll)/.test(window.getComputedStyle(el).overflowY)) return
+      }
+      e.preventDefault()
+      chartRef.current?.wheel(e)
+    }
+    window.addEventListener('wheel', onWheel, { passive: false, capture: true })
+    return () => window.removeEventListener('wheel', onWheel, { capture: true })
+  }, [])
+
   // select-bar: the next click on the chart jumps to the end of that bar (forward or back)
   const onBoxPointerDown = (e) => {
     if (!selecting) { if (tool === 'cursor') setSelectedId(null); return }
@@ -745,6 +767,12 @@ export default function BacktestWorkspace() {
     if (!isValidTf(k) || k === tf) return
     setTf(k); schedule()
   }
+  const pickTool = (t) => { setTool(t); setSelecting(false); if (t !== 'cursor') setSelectedId(null) }
+  const toggleFavTool = (t) => {
+    const has = favTools.includes(t)
+    setFavTools(has ? favTools.filter(x => x !== t) : [...favTools, t])
+    if (!has) setFavBarOpen(true)
+  }
   const pickEmoji = (e) => {
     setEmoji(e)
     setRecentEmoji([e, ...recentEmoji.filter(x => x !== e)].slice(0, 18))
@@ -792,15 +820,10 @@ export default function BacktestWorkspace() {
     toast.success(`Applied “${t.name}”`, { duration: 1800 })
   }
 
-  /** Z-order: the drawings array is the stack (last = on top). Same four commands as TradingView's "Visual order". */
+  /** The same four commands as TradingView's "Visual order"; the candles are one of the layers. */
   const moveOrder = (id, mode) => {
-    const arr = [...drawings]
-    const i = arr.findIndex(x => x.id === id)
-    if (i < 0) return
-    const [d] = arr.splice(i, 1)
-    const j = mode === 'front' ? arr.length : mode === 'back' ? 0 : mode === 'forward' ? Math.min(arr.length, i + 1) : Math.max(0, i - 1)
-    arr.splice(j, 0, d)
-    changeDrawings(arr, true)
+    const next = reorderDrawing(drawings, id, mode)
+    if (next !== drawings) changeDrawings(next, true)
   }
   const patchDrawing = (d, patch) => changeDrawings(drawings.map(x => (x.id === d.id ? { ...x, ...patch } : x)), true)
   /** Long ⇄ Short: the same entry and width, target and stop mirrored around the entry. */
@@ -960,12 +983,6 @@ export default function BacktestWorkspace() {
     else rootRef.current?.requestFullscreen?.()
   }
 
-  const forwardWheel = (e) => {
-    const els = document.elementsFromPoint(e.clientX, e.clientY)
-    const target = els.find(el => boxRef.current?.contains(el) && !el.closest('svg.bt-overlay'))
-    target?.dispatchEvent(new WheelEvent('wheel', { clientX: e.clientX, clientY: e.clientY, deltaX: e.deltaX, deltaY: e.deltaY, deltaMode: e.deltaMode, ctrlKey: e.ctrlKey, bubbles: true, cancelable: true }))
-  }
-
   // ── keyboard ───────────────────────────────────────────────────────────
   useEffect(() => {
     const onKey = (e) => {
@@ -1121,7 +1138,7 @@ export default function BacktestWorkspace() {
 
         {/* ── body ── */}
         <div ref={bodyRef} className="flex-1 min-h-0 flex">
-          <DrawingToolbar tool={tool} onTool={(t) => { setTool(t); setSelecting(false); if (t !== 'cursor') setSelectedId(null) }}
+          <DrawingToolbar tool={tool} onTool={pickTool} favorites={favTools} onToggleFavorite={toggleFavTool} favBarOpen={favBarOpen} onToggleFavBar={() => setFavBarOpen(!favBarOpen)}
                           magnet={magnet} onMagnet={() => setMagnet(m => !m)} stay={stay} onStay={() => setStay(s => !s)}
                           lockAll={lockAll} onLock={() => setLockAll(l => !l)} hideAll={hideAll} onHide={() => setHideAll(h => !h)}
                           onClear={clearAll} emoji={emoji} onEmoji={pickEmoji} recentEmoji={recentEmoji} hasDrawings={drawings.length > 0} />
@@ -1137,7 +1154,7 @@ export default function BacktestWorkspace() {
                                   tool={tool} onToolChange={setTool} stayInDrawing={stay} magnet={magnet} lockAll={lockAll} hideAll={hideAll} emoji={emoji}
                                   onZoom={(r) => chartRef.current?.zoomTo(r)} trading={trading}
                                   ticket={ticket} onTicketChange={(p) => setTicket(t => (t ? { ...t, ...p } : t))}
-                                  svgRef={svgRef} forwardWheelTo={forwardWheel}
+                                  svgRef={svgRef}
                                   cs={cs} levels={levels} tzFmt={tzFmt} spec={spec} lockedTime={lockedTime}
                                   selecting={selecting} onCrosshair={crossHook} onPlus={(x, y, price) => setCtx({ x, y, price, time: now, mini: true })} />
                   <StatusLine cs={cs} symbol={session?.symbol || ''} description={description} tfLabel={tfLabel(tf)} spec={spec} digits={digits}
@@ -1149,6 +1166,8 @@ export default function BacktestWorkspace() {
                               onRemove={(iid) => changeIndicators(indicators.filter(i => i.id !== iid))} />
                 </>)}
               </BacktestChart>
+
+              {favBarOpen && favTools.length > 0 && <FavoritesBar tools={favTools} tool={tool} onTool={pickTool} />}
 
               {tableOpen && <TableView getBars={() => chartRef.current?.bars() || []} version={count} tzFmt={tzFmt} digits={digits} tfSecs={tfSecs} symbol={session?.symbol || ''} tfLabel={tfLabel(tf)} onClose={() => setTableOpen(false)} />}
               {treeOpen && (
