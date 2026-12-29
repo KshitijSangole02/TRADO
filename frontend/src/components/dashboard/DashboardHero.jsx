@@ -6,6 +6,8 @@ import { formatPnl, greeting } from '../../lib/utils'
 
 const money = v => `$${(Number(v) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
+const toneOf = v => v === 0 ? 'var(--text-secondary)' : v > 0 ? 'var(--positive-green)' : 'var(--negative-red)'
+
 // Small bordered stat card in the hero's right-hand cluster. `tone` tints the
 // Best Day card gold, like the reference.
 function MiniCard({ icon: Icon, label, children, valueColor, tone }) {
@@ -31,8 +33,8 @@ function MiniCard({ icon: Icon, label, children, valueColor, tone }) {
 /**
  * Top hero card: greeting + live Today's P&L + Balance / Total P&L / Best Day / Streak.
  *
- * Today's P&L is realized + OPEN (unrealized) P&L, so it ticks live while a
- * position is open. The Open P&L itself is shown right under the number.
+ * While a position is open the big number is the live Open P&L, and Today's P&L
+ * (realized + open) is shown small under it. With nothing open, Today's P&L is big.
  */
 export default function DashboardHero({
   name, today, stats, currentBalance, bestDay, account, isManualAccount, syncing, onSync,
@@ -41,8 +43,10 @@ export default function DashboardHero({
   const reduceMotion = useReducedMotion()
 
   const total = today.total
-  const positive = total >= 0
   const hasOpen = today.openCount > 0
+  const headline = hasOpen ? today.unrealized : total
+  const headlineLabel = hasOpen ? 'Open P&L' : "Today's P&L"
+  const positive = headline >= 0       // the colour, icon, bar and glow follow the big number
   const numberColor = positive
     ? 'linear-gradient(180deg, #A7F3C4 0%, #4ADE80 100%)'
     : 'linear-gradient(180deg, #FCA5A5 0%, #F87171 100%)'
@@ -104,7 +108,7 @@ export default function DashboardHero({
                 : <TrendingDown size={14} style={{ color: 'var(--negative-red)' }} />}
             </div>
             <span className="text-xs md:text-sm font-semibold tracking-[0.1em] uppercase" style={{ color: 'var(--text-muted)' }}>
-              Today's P&amp;L
+              {headlineLabel}
             </span>
             {hasOpen && (
               <span className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-full"
@@ -118,7 +122,9 @@ export default function DashboardHero({
           {/* The number, with a slim bar under it that is exactly as wide as the number */}
           <div className="w-fit max-w-full mt-2 md:mt-3">
             <AnimatedNumber
-              value={total} format={formatPnl}
+              // a new key when the big number changes meaning, so it counts up instead of sliding from the other figure
+              key={headlineLabel}
+              value={headline} format={formatPnl}
               className="block font-bold leading-none"
               style={{
                 fontSize: 'clamp(2.6rem, 6vw, 4.6rem)',
@@ -142,10 +148,10 @@ export default function DashboardHero({
               initial={reduceMotion ? false : { scaleX: 0 }} animate={{ scaleX: 1 }}
               transition={{ duration: 1.2, ease: [0.33, 1, 0.68, 1] }}
             >
-              {/* a light sweep each time today's P&L changes */}
+              {/* a light sweep each time the big number changes */}
               {!reduceMotion && (
                 <motion.span
-                  key={total}
+                  key={headline}
                   className="absolute inset-y-0 left-0 w-1/3"
                   style={{ backgroundImage: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.75), transparent)' }}
                   initial={{ x: '-100%' }} animate={{ x: '300%' }}
@@ -155,15 +161,16 @@ export default function DashboardHero({
             </motion.div>
           </div>
 
-          {/* Open P&L — part of today's total, shown explicitly */}
+          {/* The smaller figures: Today's P&L while a trade is open, Open P&L otherwise */}
           <div className="flex items-center flex-wrap gap-x-4 gap-y-1 mt-3 text-xs md:text-sm" style={{ color: 'var(--text-muted)' }}>
             <span className="flex items-center gap-1.5">
               <span className="w-1.5 h-1.5 rounded-full"
                     style={{ background: hasOpen ? 'var(--positive-green)' : 'var(--text-muted)', opacity: hasOpen ? 1 : 0.5 }} />
-              Open P&amp;L{' '}
-              <AnimatedNumber value={today.unrealized} format={formatPnl} animateOnMount={false} duration={600}
+              {hasOpen ? "Today's P&L" : 'Open P&L'}{' '}
+              <AnimatedNumber key={hasOpen ? 'today' : 'open'} value={hasOpen ? total : today.unrealized} format={formatPnl}
+                              animateOnMount={false} duration={600}
                               className="font-bold"
-                              style={{ color: today.unrealized === 0 ? 'var(--text-secondary)' : today.unrealized > 0 ? 'var(--positive-green)' : 'var(--negative-red)' }} />
+                              style={{ color: toneOf(hasOpen ? total : today.unrealized) }} />
               <span style={{ opacity: 0.8 }}>
                 · {hasOpen ? `${today.openCount} open position${today.openCount > 1 ? 's' : ''}` : 'no open positions'}
               </span>
