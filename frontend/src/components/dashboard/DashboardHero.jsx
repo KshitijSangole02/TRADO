@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom'
-import { motion } from 'framer-motion'
+import { motion, useReducedMotion } from 'framer-motion'
 import { TrendingUp, TrendingDown, Wallet, Trophy, Flame, RefreshCw, Plug, Plus } from 'lucide-react'
 import AnimatedNumber from '../ui/AnimatedNumber'
 import { formatPnl, greeting } from '../../lib/utils'
@@ -38,6 +38,7 @@ export default function DashboardHero({
   name, today, stats, currentBalance, bestDay, account, isManualAccount, syncing, onSync,
 }) {
   const navigate = useNavigate()
+  const reduceMotion = useReducedMotion()
 
   const total = today.total
   const positive = total >= 0
@@ -114,17 +115,45 @@ export default function DashboardHero({
             )}
           </div>
 
-          <AnimatedNumber
-            value={total} format={formatPnl}
-            className="block font-bold leading-none mt-2 md:mt-3"
-            style={{
-              fontSize: 'clamp(2.6rem, 6vw, 4.6rem)',
-              letterSpacing: '-0.02em',
-              background: numberColor, WebkitBackgroundClip: 'text', backgroundClip: 'text',
-              WebkitTextFillColor: 'transparent', color: 'transparent',
-              filter: `drop-shadow(0 0 22px ${positive ? 'rgba(74,222,128,0.28)' : 'rgba(248,113,113,0.25)'})`,
-            }}
-          />
+          {/* The number, with a slim bar under it that is exactly as wide as the number */}
+          <div className="w-fit max-w-full mt-2 md:mt-3">
+            <AnimatedNumber
+              value={total} format={formatPnl}
+              className="block font-bold leading-none"
+              style={{
+                fontSize: 'clamp(2.6rem, 6vw, 4.6rem)',
+                letterSpacing: '-0.02em',
+                filter: `drop-shadow(0 0 22px ${positive ? 'rgba(74,222,128,0.28)' : 'rgba(248,113,113,0.25)'})`,
+              }}
+              // backgroundImage, not the `background` shorthand: when the colour flips between
+              // profit and loss, the shorthand resets background-clip and the text turns into a solid block
+              glyphStyle={{
+                backgroundImage: numberColor, WebkitBackgroundClip: 'text', backgroundClip: 'text',
+                WebkitTextFillColor: 'transparent', color: 'transparent',
+              }}
+            />
+            <motion.div
+              aria-hidden="true"
+              className="relative h-[5px] mt-2.5 rounded-full overflow-hidden"
+              style={{
+                backgroundImage: numberColor, transformOrigin: 'left',
+                boxShadow: `0 0 16px ${positive ? 'rgba(74,222,128,0.45)' : 'rgba(248,113,113,0.42)'}`,
+              }}
+              initial={reduceMotion ? false : { scaleX: 0 }} animate={{ scaleX: 1 }}
+              transition={{ duration: 1.2, ease: [0.33, 1, 0.68, 1] }}
+            >
+              {/* a light sweep each time today's P&L changes */}
+              {!reduceMotion && (
+                <motion.span
+                  key={total}
+                  className="absolute inset-y-0 left-0 w-1/3"
+                  style={{ backgroundImage: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.75), transparent)' }}
+                  initial={{ x: '-100%' }} animate={{ x: '300%' }}
+                  transition={{ duration: 0.8, ease: 'easeOut' }}
+                />
+              )}
+            </motion.div>
+          </div>
 
           {/* Open P&L — part of today's total, shown explicitly */}
           <div className="flex items-center flex-wrap gap-x-4 gap-y-1 mt-3 text-xs md:text-sm" style={{ color: 'var(--text-muted)' }}>

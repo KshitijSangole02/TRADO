@@ -13,9 +13,17 @@ import { useEffect, useRef, useState } from 'react'
 // `tickDuration`   — length of each live-update glide (ms)
 //
 // Honors prefers-reduced-motion (snaps straight to the value).
+//
+// Poppins has no equal-width digits (`tabular-nums` does nothing with it), so a
+// ticking number would change width on every frame and shake everything beside
+// it. Each digit therefore sits in its own fixed-width cell.
+//
+// `glyphStyle` is applied to every character — use it for gradient text, which
+// has to be clipped on the element that holds the glyph.
+const DIGIT_CELL = { width: '0.66em', textAlign: 'center' }   // the widest Poppins digit ("4")
 export default function AnimatedNumber({
   value, format = String, className, style,
-  duration = 1200, tickDuration = 550, animateOnMount = true,
+  duration = 1200, tickDuration = 550, animateOnMount = true, glyphStyle,
 }) {
   const target = Number(value) || 0
   const [display, setDisplay] = useState(animateOnMount ? 0 : target)
@@ -47,8 +55,16 @@ export default function AnimatedNumber({
   }, [target]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <span className={className} style={{ fontVariantNumeric: 'tabular-nums', ...style }}>
-      {format(display)}
+    <span className={className} style={{ whiteSpace: 'nowrap', ...style }}>
+      {/* screen readers get the settled value once, not a stream of single characters */}
+      <span className="sr-only">{format(target)}</span>
+      <span aria-hidden="true">
+        {Array.from(String(format(display))).map((ch, i) => (
+          <span key={i} style={{ display: 'inline-block', whiteSpace: 'pre', ...(ch >= '0' && ch <= '9' ? DIGIT_CELL : null), ...glyphStyle }}>
+            {ch}
+          </span>
+        ))}
+      </span>
     </span>
   )
 }
